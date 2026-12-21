@@ -1,0 +1,22 @@
+
+# Python virtual environment
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Environment variables and secrets
+.env
+.env.local
+
+# Spark local files
+checkpoints/
+spark-warehouse/
+derby.log
+metastore_db/
+
+# Logs
+*.log
