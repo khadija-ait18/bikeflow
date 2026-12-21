@@ -1,0 +1,8 @@
+.git
+.env
+data
+airflow/logs
+**/__pycache__
+.venv
+notebooks
+**/.ipynb_checkpoints

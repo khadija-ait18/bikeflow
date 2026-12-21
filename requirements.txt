@@ -1,0 +1,27 @@
+# Dépendances Python figées de BikeFlow.
+# Installées dans l'image commune docker/spark/Dockerfile (Python 3.12, Java 17).
+# Toute modification : rebuild (`make build`) puis `make smoke` et `make test`.
+
+# --- Spark + Delta Lake ------------------------------------------------------
+# delta-spark 3.2.1 est compilé contre Spark 3.5.3 (contrainte : pyspark>=3.5.3,<3.6).
+pyspark==3.5.3
+delta-spark==3.2.1
+
+# --- Clients (mêmes versions que le lab 6 du cours) --------------------------
+kafka-python==3.0.12
+pymongo==4.10.1
+
+# --- Données / ML / dashboard -------------------------------------------------
+# numpy 1.26 : la ligne la plus sûre pour pyspark 3.5 (pandas-on-Spark, Arrow).
+numpy==1.26.4
+pandas==2.2.3
+pyarrow==17.0.0
+scikit-learn==1.5.2
+streamlit==1.45.1
+requests==2.32.3
+
+# --- Contrats d'interface (validation JSON Schema, voir contracts/README.md) ---
+jsonschema==4.23.0
+
+# --- Tests ---------------------------------------------------------------------
+pytest==8.3.5
