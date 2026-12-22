@@ -81,7 +81,16 @@ def to_silver(raw: DataFrame, ingest_date) -> DataFrame:
 
 
 def quality_issues(df: DataFrame) -> Column:
-    """Tableau des règles violées par ligne (vide = ligne conforme). Codes : voir le contrat."""
+    """Tableau des règles violées par ligne (vide = ligne conforme). Codes : voir le contrat.
+
+    Attention à la logique à trois valeurs de Spark : une condition qui vaut null n'est pas
+    signalée (`F.when(null, …)` → null, retiré par le filtre). Toute règle portant sur une
+    colonne pouvant être nulle doit traiter le null explicitement (`isNull() | …`).
+    """
+    def not_in_enum(c, allowed):
+        # ~isin(...) vaut null (et non true) quand la valeur est nulle
+        return F.col(c).isNull() | ~F.col(c).isin(*allowed)
+
     def coord_bad(lat, lng):
         return ((F.col(lat).isNotNull() & ~F.col(lat).between(*LAT_RANGE))
                 | (F.col(lng).isNotNull() & ~F.col(lng).between(*LNG_RANGE)))
@@ -91,8 +100,8 @@ def quality_issues(df: DataFrame) -> Column:
         ("TIME_NULL", F.col("start_time").isNull() | F.col("end_time").isNull()),
         ("DURATION_NEGATIVE", F.col("duration_s") < 0),
         ("DURATION_GT_24H", F.col("duration_s") > MAX_DURATION_S),
-        ("RIDEABLE_TYPE_INVALID", ~F.col("rideable_type").isin(*RIDEABLE_TYPES)),
-        ("MEMBER_CASUAL_INVALID", ~F.col("member_casual").isin(*MEMBER_CASUAL)),
+        ("RIDEABLE_TYPE_INVALID", not_in_enum("rideable_type", RIDEABLE_TYPES)),
+        ("MEMBER_CASUAL_INVALID", not_in_enum("member_casual", MEMBER_CASUAL)),
         ("COORD_OUT_OF_RANGE", coord_bad("start_lat", "start_lng") | coord_bad("end_lat", "end_lng")),
     ]
     return F.filter(F.array(*[F.when(cond, F.lit(name)) for name, cond in rules]),
