@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BikeFlow station_state v1",
+  "type": "object",
+  "required": [
+    "event_id",
+    "station_id",
+    "event_time",
+    "ingest_time",
+    "processed_at",
+    "bikes_available",
+    "docks_available",
+    "bikes_disabled",
+    "docks_disabled",
+    "is_installed",
+    "is_renting",
+    "is_returning",
+    "capacity",
+    "source",
+    "schema_version",
+    "bikes_ratio",
+    "docks_ratio",
+    "operational_status",
+    "active_alert_types",
+    "severity"
+  ],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "station_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "event_time": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "T.*Z$"
+    },
+    "ingest_time": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "T.*Z$"
+    },
+    "processed_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "T.*Z$"
+    },
+    "bikes_available": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "docks_available": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "bikes_disabled": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "docks_disabled": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "is_installed": {
+      "type": "boolean"
+    },
+    "is_renting": {
+      "type": "boolean"
+    },
+    "is_returning": {
+      "type": "boolean"
+    },
+    "capacity": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "live",
+        "replay"
+      ]
+    },
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "bikes_ratio": {
+      "type": "number",
+      "minimum": 0
+    },
+    "docks_ratio": {
+      "type": "number",
+      "minimum": 0
+    },
+    "operational_status": {
+      "type": "string",
+      "enum": [
+        "OPEN",
+        "RENTING_ONLY",
+        "RETURNING_ONLY",
+        "CLOSED",
+        "NOT_INSTALLED"
+      ]
+    },
+    "active_alert_types": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "EMPTY",
+          "FULL",
+          "LOW_BIKES",
+          "LOW_DOCKS"
+        ]
+      }
+    },
+    "severity": {
+      "type": "string",
+      "enum": [
+        "CRITICAL",
+        "WARNING",
+        "NORMAL"
+      ]
+    }
+  },
+  "additionalProperties": false
+}
