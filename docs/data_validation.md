@@ -92,6 +92,29 @@ Sur 2 277 codes de station distincts non vides, aucun ne correspond directement 
 
 Construire une table de correspondance de `short_name` vers `station_id`, contrôler les noms et les coordonnées avant validation, puis isoler les cas non résolus. Ne pas remplacer la clé Kafka par le code historique.
 
+### Qualité des 13 colonnes et couverture par trajet
+
+Le profilage par lots de 100 000 lignes conserve les identifiants en texte. Le contrôle d’unicité couvre les trois fichiers ensemble. Aucun trajet n’a été supprimé.
+
+| Champs | Contrôle sur les 2 124 475 lignes |
+|---|---|
+| `ride_id` | 2 124 475 valeurs distinctes, aucune valeur vide |
+| `started_at`, `ended_at` | Toutes les dates sont lisibles et les durées strictement positives |
+| `rideable_type` | 1 493 551 vélos électriques et 630 924 classiques |
+| `member_casual` | 1 922 616 trajets d’abonnés et 201 859 trajets occasionnels |
+| `start_station_id`, `start_station_name`, `start_lat`, `start_lng` | 564 valeurs vides dans chacune des quatre colonnes |
+| `end_station_id`, `end_station_name`, `end_lat`, `end_lng` | Respectivement 4 322, 3 975, 4 310 et 4 310 valeurs vides |
+
+Aucune coordonnée renseignée ne dépasse les bornes géographiques de latitude et longitude. Ce test ne vérifie pas la position exacte de la station.
+
+| Couverture des deux extrémités via short_name | Trajets |
+|---|---:|
+| Deux codes associés chacun à une seule fiche GBFS | 1 922 528 |
+| Deux codes présents, dont au moins un sans correspondance unique | 197 153 |
+| Au moins un code absent (564 + 4 322 − 92 absents aux deux extrémités) | 4 794 |
+
+La couverture des trajets complets atteint **90,49 %** avant vérification des noms et coordonnées. Pour le rejeu, conserver ces candidats et documenter les exclusions. Pour les agrégats horaires, M2 peut exploiter séparément chaque départ ou retour valide, même si l’autre extrémité est inconnue.
+
 ### Reproduction
 
 Depuis la racine du projet, exécuter les commandes suivantes avec Python. L'analyse lit le ZIP directement et utilise la dernière fiche GBFS disponible. Une autre date de référence peut modifier les correspondances.
@@ -99,6 +122,7 @@ Depuis la racine du projet, exécuter les commandes suivantes avec Python. L'ana
 ```powershell
 python ingestion/telecharger_historique.py
 python ingestion/analyser_historique.py
+python ingestion/qualite_historique.py
 ```
 
 Conserver le ZIP et les bilans JSON dans `data/raw/citibike/` hors du dépôt public, conformément aux précautions de diffusion de [l’inventaire des sources](sources.md).
