@@ -22,12 +22,14 @@ flowchart TB
   SRC["Sources externes<br/>GBFS, CSV, météo"]
 
   subgraph RT["Chaîne temps réel"]
+    PROD["Producteur / rejeu<br/><b>M1</b>"]
     KAFKA[["Kafka<br/><b>M1</b>"]]
     STREAM["Spark Streaming<br/><b>M4</b>"]
     MONGO[("MongoDB<br/><b>M4</b>")]
   end
 
   AIRFLOW{{"Airflow<br/><b>M2</b>"}}
+  MAP[/"Correspondance<br/>des stations<br/><b>M2</b>"/]
 
   subgraph BATCH["Chaîne batch"]
     BRONZE[("Delta Bronze<br/><b>M2</b>")]
@@ -38,7 +40,8 @@ flowchart TB
 
   DASH["Dashboard<br/><b>M4</b>"]
 
-  SRC -->|"station.status.v1"| KAFKA
+  SRC -->|"JSON GBFS,<br/>CSV (rejeu)"| PROD
+  PROD -->|"station.status.v1"| KAFKA
   KAFKA -->|"station.status.v1"| STREAM
   STREAM -->|"station_state<br/>alerts"| MONGO
   MONGO -->|"station_state<br/>alerts"| DASH
@@ -50,6 +53,10 @@ flowchart TB
   ML -->|"gold.predictions<br/>gold.routes"| GOLD
   GOLD -->|"tables Gold"| DASH
 
+  MAP -.->|"station_mapping"| PROD
+  MAP -.->|"station_mapping"| GOLD
+  MAP -.->|"station_mapping"| DASH
+
   AIRFLOW ==>|"orchestre"| BATCH
 
   classDef m1 fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
@@ -57,8 +64,8 @@ flowchart TB
   classDef m3 fill:#fef3c7,stroke:#b45309,color:#0f172a
   classDef m4 fill:#fce7f3,stroke:#be185d,color:#0f172a
   classDef ext fill:#f1f5f9,stroke:#64748b,color:#0f172a
-  class KAFKA m1
-  class BRONZE,SILVER,GOLD,AIRFLOW m2
+  class PROD,KAFKA m1
+  class BRONZE,SILVER,GOLD,MAP,AIRFLOW m2
   class ML m3
   class STREAM,MONGO,DASH m4
   class SRC ext
