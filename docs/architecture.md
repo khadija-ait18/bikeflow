@@ -1,0 +1,313 @@
+# BikeFlow — Architecture cible
+
+**J1 · M2 · [Issue #21](https://github.com/khadija-ait18/bikeflow/issues/21) · Version proposée à la revue**
+
+Ce document décrit l'architecture **visée**, pas l'état du code. Au 22/12/2026, l'environnement
+Docker et les scripts d'exploration des sources existent ; le producteur Kafka, le rejeu, les jobs
+Bronze/Silver/Gold, les DAG métier et le dashboard restent à écrire.
+
+Certaines informations viennent de travaux non encore fusionnés dans `main`. Elles sont signalées
+par leur PR : [#13](https://github.com/khadija-ait18/bikeflow/pull/13) (`event_id`, M1),
+[#15](https://github.com/khadija-ait18/bikeflow/pull/15) (prototype streaming, M4),
+[#17](https://github.com/khadija-ait18/bikeflow/pull/17) (protocole de prévision, M3),
+[#20](https://github.com/khadija-ait18/bikeflow/pull/20) (profilage, correspondance des stations,
+contrats Silver/Gold, M2). Les liens vers les fichiers de la PR #20 fonctionneront après sa fusion.
+
+## 1. Vue d'ensemble
+
+```mermaid
+flowchart TB
+  AIRFLOW{{"Airflow : DAG collecte,<br/>qualité, agrégation, export<br/><b>M2</b>"}}
+
+  subgraph BATCH["Chaîne batch"]
+    METEO["Open-Meteo historique<br/><b>source externe</b>"]
+    CSV["CSV mensuels Citi Bike<br/><b>source externe</b>"]
+    BRONZE[("Delta Bronze<br/><b>M2</b>")]
+    SILVER[("Delta Silver : trips<br/><b>M2</b>")]
+    HOURLY[("Delta Gold : hourly<br/><b>M2</b>")]
+    ML["ML, prévision H+1<br/><b>M3</b>"]
+    PRED[("Delta Gold : predictions<br/><b>M3</b>")]
+    TOUR["Heuristique de tournées<br/><b>M3</b>"]
+    ROUTES[("Delta Gold : routes<br/><b>M3</b>")]
+  end
+
+  MAP[/"Correspondance des stations<br/>short_name ↔ gbfs_station_id<br/><b>M2</b>"/]
+
+  subgraph RT["Chaîne temps réel"]
+    REJEU["Simulateur de rejeu<br/><b>M1</b>"]
+    GBFS["API GBFS Citi Bike<br/><b>source externe</b>"]
+    PROD["Producteur Python<br/><b>M1</b>"]
+    KAFKA[["Kafka : station.status.v1<br/>clé station_id<br/><b>M1</b>"]]
+    STREAM["Spark Structured Streaming<br/><b>M4</b>"]
+    MONGO[("MongoDB :<br/>station_state + alerts<br/><b>M4</b>")]
+  end
+
+  DASH["Dashboard Streamlit<br/><b>M4</b>"]
+
+  AIRFLOW ==>|"orchestre le batch seulement"| BATCH
+
+  METEO -->|"JSON Open-Meteo"| BRONZE
+  CSV -->|"CSV, 13 colonnes"| BRONZE
+  BRONZE -->|"trajets bruts"| SILVER
+  SILVER -->|"silver.trips"| HOURLY
+  BRONZE -->|"météo horaire UTC"| HOURLY
+  HOURLY -->|"gold.hourly"| ML
+  ML -->|"gold.predictions"| PRED
+  PRED -->|"gold.predictions"| TOUR
+  TOUR -->|"gold.routes"| ROUTES
+
+  CSV -->|"CSV, 13 colonnes"| REJEU
+  REJEU -->|"états source=replay"| PROD
+  GBFS -->|"JSON GBFS, source=live"| PROD
+  PROD -->|"station.status.v1"| KAFKA
+  KAFKA -->|"station.status.v1"| STREAM
+  STREAM -->|"station_state, alerts"| MONGO
+
+  HOURLY -->|"gold.hourly"| DASH
+  PRED -->|"gold.predictions"| DASH
+  ROUTES -->|"gold.routes"| DASH
+  MONGO -->|"station_state, alerts"| DASH
+
+  CSV -.->|"short_name"| MAP
+  GBFS -.->|"station_information"| MAP
+  MAP -.->|"station_mapping"| REJEU
+  MAP -.->|"station_mapping"| HOURLY
+  MAP -.->|"station_mapping"| TOUR
+  MAP -.->|"station_mapping"| DASH
+
+  classDef m1 fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
+  classDef m2 fill:#dcfce7,stroke:#15803d,color:#0f172a
+  classDef m3 fill:#fef3c7,stroke:#b45309,color:#0f172a
+  classDef m4 fill:#fce7f3,stroke:#be185d,color:#0f172a
+  classDef ext fill:#f1f5f9,stroke:#64748b,color:#0f172a
+  class REJEU,PROD,KAFKA m1
+  class BRONZE,SILVER,HOURLY,MAP,AIRFLOW m2
+  class ML,PRED,TOUR,ROUTES m3
+  class STREAM,MONGO,DASH m4
+  class GBFS,CSV,METEO ext
+```
+
+**Lecture.** Traits pleins : données, avec le contrat qui circule. Pointillés : table de
+correspondance des stations. Trait épais : ordres d'exécution d'Airflow. Couleurs : bleu M1, vert M2,
+jaune M3, rose M4, gris source externe. Aucune flèche ne relie
+Airflow à la chaîne temps réel : le job de streaming est un processus continu, démarré séparément
+et repris depuis son checkpoint. **Airflow ne le relance pas.**
+
+**État des contrats** (voir [`contracts/`](../contracts/README.md)) :
+
+| Contrat | Producteur | Statut |
+|---|---|---|
+| [`station.status.v1`](../contracts/station.status.v1.md) | M1 | écrit ; calcul de `event_id` précisé dans la PR #13 |
+| `silver.trips`, `gold.hourly` | M2 | proposés, PR #20 |
+| `gold.predictions`, `gold.routes` | M3 | à écrire |
+| `station_state`, `alerts` | M4 | à écrire |
+| Correspondance des stations | M2 | documentée dans [`station_mapping.md`](station_mapping.md) (PR #20), sans contrat dans `contracts/` |
+
+## 2. Composants
+
+Les images et leurs versions viennent de `docker-compose.yml`. Celles marquées ¹ viennent de
+`requirements.txt` : ces bibliothèques sont installées dans l'image Spark commune.
+
+| Composant | Rôle | Technologie et version | Propriétaire | Entrée | Sortie |
+|---|---|---|---|---|---|
+| Producteur | Interroger GBFS, valider, publier | Python, kafka-python 3.0.12 ¹ | M1 | JSON GBFS | `station.status.v1` |
+| Simulateur de rejeu | Reconstruire des états à partir des trajets, à débit réglable | Python, kafka-python 3.0.12 ¹ | M1 | CSV Citi Bike, correspondance des stations | `station.status.v1` (`source=replay`) |
+| Bus de messages | Découpler le producteur du streaming | `apache/kafka:3.9.2`, KRaft, 1 broker | M1 | `station.status.v1` | `station.status.v1` |
+| Streaming | Valider, dédupliquer, garder le dernier état, détecter les alertes | Spark Structured Streaming, `bikeflow/spark:3.5.3-delta3.2.1` | M4 | `station.status.v1` | `station_state`, `alerts` |
+| Base d'état | Servir l'état courant et les alertes | `mongo:8.0.40` | M4 | `station_state`, `alerts` | `station_state`, `alerts` |
+| Bronze | Conserver les données brutes, en ajout seul | PySpark 3.5.3 + Delta 3.2.1 (image Spark) | M2 | CSV Citi Bike, JSON Open-Meteo | tables brutes internes à M2 |
+| Silver | Typer, convertir en UTC, contrôler, dédupliquer | idem | M2 | Bronze | `silver.trips` |
+| Gold `hourly` | Agréger par station et par heure, joindre la météo | idem | M2 | `silver.trips`, météo | `gold.hourly` |
+| Correspondance des stations | Relier les identifiants des deux chaînes | PySpark, fichiers Parquet et CSV | M2 | identifiants des trajets, `station_information` | `station_mapping_AAAAMM` |
+| Prévision H+1 | Prévoir départs et retours par station | scikit-learn 1.5.2 ¹ (Gradient Boosting) | M3 | `gold.hourly` | `gold.predictions` |
+| Tournées | Proposer des transferts de vélos | Python, heuristique gloutonne | M3 | `gold.predictions`, stocks, capacités | `gold.routes` |
+| Orchestration | Planifier le batch | `apache/airflow:3.3.2-python3.12`, LocalExecutor | M2 | — | — |
+| Métadonnées Airflow | Stocker l'état des DAG, aucune donnée métier | `postgres:16-alpine` | M2 | — | — |
+| Dashboard | Afficher état, alertes, prévisions, tournées | Streamlit 1.45.1 ¹, port 8501 réservé, service absent de Compose | M4 | `station_state`, `alerts`, tables Gold | — |
+
+Les tables `gold.predictions` et `gold.routes` sont stockées dans le lakehouse de M2, mais
+**produites par M3**, conformément à `contracts/README.md`.
+
+### DAG batch
+
+1. **Collecte** : archive mensuelle des trajets, météo historique, fiche `station_information`.
+2. **Qualité** : chargement Bronze puis Silver, mise en quarantaine des lignes non conformes. Le
+   contrat proposé prévoit l'échec du chargement si plus de 1 % des lignes d'un mois sont rejetées
+   (seuil à confirmer au J2).
+3. **Agrégation** : `gold.hourly`, puis les traitements de M3 (`gold.predictions`, `gold.routes`).
+4. **Export** : mise à disposition des tables Gold pour le dashboard (forme à décider, section 5).
+
+## 3. Justification des choix
+
+### Lambda simplifiée plutôt que Kappa
+
+Une architecture Kappa ferait tout passer par un seul flux. Elle convient mal ici :
+
+- **Les deux sources n'ont ni la même nature ni le même rythme.** GBFS donne des *états* de
+  stations (TTL annoncé de 60 s). Les trajets sont des *mouvements*, publiés par archive mensuelle.
+  L'un ne se déduit pas exactement de l'autre.
+- **Le batch a besoin de tout l'historique** : grille horaire complète, décalages jusqu'à 168 h,
+  découpage chronologique pour l'évaluation. Novembre 2026 compte 3 729 718 trajets ; les faire
+  transiter par un unique broker limité à 1 Go n'apporterait rien, le fichier étant déjà complet.
+- **Le défaut classique de Lambda est limité** : les deux chaînes ne calculent pas la même mesure
+  (état et alertes d'un côté, comptes horaires et prévisions de l'autre), donc la logique métier
+  n'est pas écrite deux fois.
+
+L'architecture est dite *simplifiée* parce qu'aucune couche ne fusionne une vue batch et une vue
+temps réel de la même mesure. Les deux chaînes se rejoignent dans le dashboard, grâce à la table de
+correspondance. Le rejeu reprend une idée de Kappa : l'historique repasse par le même topic et le
+même job, ce qui permet de tester le streaming sans dépendre de l'API.
+
+### Clé Kafka et partitions
+
+- **Clé `station_id`** : tous les messages d'une station vont dans la même partition, et Kafka
+  garantit l'ordre au sein d'une partition. C'est l'ordre d'arrivée, pas celui des observations :
+  M4 compare donc aussi `event_time`.
+- C'est l'identifiant **GBFS**, jamais le `short_name` des trajets. Le rejeu traduit ses
+  identifiants avec la table de correspondance avant de publier.
+- **3 partitions**, valeur par défaut du broker (`KAFKA_NUM_PARTITIONS`). Avec 2 497 stations
+  publiables et une interrogation par minute, le débit direct ne dépasse pas environ 42 messages
+  par seconde en moyenne (2 497 / 60) : le parallélisme n'est pas la contrainte.
+- Changer le nombre de partitions modifie l'affectation des clés. Il faut le fixer avant la
+  première collecte durable. Le facteur de réplication est 1 : un seul broker, donc pas de
+  tolérance aux pannes.
+
+### Watermark et fenêtres
+
+- **Watermark proposé : 5 minutes** sur `event_time`, à confirmer. Les publications GBFS observées
+  sont espacées de 60 s (cinq cas) ou 120 s (trois cas), mais cela ne mesure pas le retard des
+  événements dans Spark. M1 et M4 doivent le mesurer avant de figer la valeur.
+- Il sert à **borner la mémoire de la déduplication** par `event_id` : sans lui, Spark garderait
+  tous les identifiants vus.
+- **Le dernier état et les alertes critiques ne demandent pas de fenêtre** : ils se calculent
+  message par message. Des fenêtres ne seront utiles que pour des indicateurs agrégés dans le temps ;
+  aucun n'est défini à ce jour.
+- **Une requête de streaming par `source`**, chacune avec son checkpoint. Le watermark suit
+  l'`event_time` le plus récent de la requête. Si direct et rejeu la partagent, un message direct
+  de décembre 2026 rendrait « en retard » un rejeu daté de novembre, qui pourrait être écarté.
+
+### Formats de stockage
+
+- **JSON dans Kafka** : lisible, simple à tester (`station.status.v1.test.jsonl`) et suffisant à ce
+  débit. JSON n'impose pas de schéma : le consommateur valide les 14 champs et isole les messages
+  invalides.
+- **Delta dans le lakehouse** : transactions ACID, `MERGE`, schéma contrôlé à l'écriture et
+  historique des versions.
+- **Partitionnement par date, au grain du mois.** Les contrats de la PR #20 ne partitionnent pas au
+  J1 (environ 4 M lignes par mois en Silver, 1,7 M en Gold), pour ne pas multiplier les petits
+  fichiers. La cible, au-delà d'un an d'historique pour Silver, est une partition par mois de
+  `start_time` (Silver) et de `hour_start` (Gold), qui correspond au rythme de chargement.
+
+### Idempotence
+
+Relancer un traitement ne doit rien dupliquer. Chaque étape a son mécanisme :
+
+| Étape | Mécanisme |
+|---|---|
+| Producteur → Kafka | `event_id` déterministe : un renvoi porte le même identifiant. La PR #13 propose un SHA-256 des champs de l'observation, sans `ingest_time`. En rejeu, il inclut `ride_id` et le type de mouvement. |
+| Kafka → Spark | Déduplication par `event_id` dans la limite du watermark, checkpoint pour la reprise. |
+| Spark → MongoDB | Upsert : `station_state` par (`source`, `station_id`), seulement si `event_time` n'est pas plus ancien ; `alerts` par une clé stable, par exemple (`event_id`, type d'alerte), à fixer par M4. |
+| Bronze → Silver | `MERGE` Delta sur `trip_id`. Bronze étant en ajout seul, dédupliquer le lot **avant** le `MERGE`, qui échoue si plusieurs lignes sources visent la même ligne. |
+| Silver → Gold | `MERGE` sur (`station_id`, `hour_start`). Clés de `gold.predictions` et `gold.routes` à définir par M3. |
+
+Le `MERGE` et l'upsert restent nécessaires malgré la déduplication : après une panne, Spark peut
+réécrire un micro-lot déjà envoyé à MongoDB.
+
+### Séparation live / replay
+
+Les deux flux partagent le topic et le schéma ; le champ `source` les distingue. L'état est conservé
+par couple (`source`, `station_id`) : un rejeu n'écrase donc jamais le dernier état réel. Le
+dashboard doit afficher la source, et les alertes de rejeu ne doivent pas être présentées comme
+réelles.
+
+### Fuseaux horaires
+
+- **UTC dans tous les échanges et tables** : suffixe `Z` en JSON, `timestamp` UTC dans Delta, `Date`
+  BSON dans MongoDB. Spark et Airflow sont configurés en UTC.
+- **Les CSV sont en heure de New York sans décalage.** Le profilage de novembre 2026 l'établit :
+  pointes à 8 h et 17 h, et 1 137 durées négatives, toutes pendant l'heure répétée du 1ᵉʳ novembre.
+  La conversion se fait une seule fois, en Silver. Le rejeu, qui lit les CSV, doit appliquer la même règle.
+- **`America/New_York` pour les variables calendaires** (heure, jour de semaine) : la demande suit
+  l'heure locale. `gold.hourly` fournit `hour_local` avec son décalage.
+
+## 4. Limites et risques connus
+
+### Stations sans correspondance
+
+Les trajets utilisent le `short_name` GBFS, le temps réel le `station_id`. Aucun identifiant de
+trajet n'est égal à un `station_id`.
+
+| Mesure (instantanés GBFS du 21/12/2026) | Janvier 2025 (M1) | Novembre 2026 (M2) |
+|---|---:|---:|
+| Identifiants de station distincts | 2 277 | 2 448 |
+| Appariés par `short_name` | 2 112 (92,75 %) | 2 433 (99,39 %) |
+
+Sur ces deux mois, le plus ancien est le moins bien apparié : il faut conserver un instantané GBFS
+daté par mois. En novembre, 12 identifiants restent sans correspondance après le repli par nom :
+5 internes, exclus de Gold, et 7 stations publiques, qui gardent par défaut leur identifiant
+historique (décision au J2 avec M3). Ces 7 stations ont des prévisions possibles, mais ni état
+temps réel ni capacité. À l'inverse, 87 stations GBFS n'ont aucun trajet ce mois-là.
+
+Côté temps réel, 24 fiches de capacité nulle sont isolées avant publication, car le contrat exige
+une capacité positive.
+
+### Stocks simulés en rejeu
+
+Les stocks rejoués sont **reconstruits** à partir des trajets, d'un stock initial et d'une capacité
+supposés. **Ce ne sont pas des observations.** Les déplacements de vélos par l'exploitant ne sont
+pas décrits par les trajets, et les mouvements impossibles sont journalisés plutôt qu'appliqués. Ces
+stocks servent aux tests et à la comparaison de scénarios, jamais à mesurer la disponibilité réelle.
+
+### Demande latente non observée
+
+Les trajets décrivent les courses réalisées, pas les tentatives échouées devant une station vide ou
+pleine. Un zéro dans `gold.hourly` peut donc signifier « pas de demande » ou « pas de vélo ». Les
+prévisions portent sur la demande **servie**, et les « demandes non servies » restent un indicateur
+estimé.
+
+### Prévision en direct
+
+Les trajets sont publiés par mois : l'archive de novembre 2026 a été mise en ligne le 7 décembre.
+Les décalages de 1 h, 24 h et 168 h de `gold.hourly` **ne sont donc pas disponibles pour l'heure
+courante**. La prévision s'évalue sur l'historique ou en rejeu ; une prévision réellement en direct
+demanderait d'autres variables. De même, la météo jointe dans Gold est observée : pour H+1, il faut
+une prévision disponible à l'heure de décision.
+
+### Mémoire du Codespace
+
+- Le profil `all` réserve jusqu'à 9,5 Go sur 16 Go ; environ 1,8 Go sont utilisés au repos.
+- **Le conteneur Spark est partagé** : 4 Go pour les jobs de M2, l'entraînement de M3 et le streaming
+  de M4. Le driver est réglé à 2 Go **par session** ; un streaming et un batch simultanés peuvent
+  donc saturer le conteneur (`OOMKilled`, code 137).
+- Mesures : ne lancer que les profils utiles, traiter un mois à la fois, éviter `.toPandas()` et
+  `.collect()` sur une grosse table, ne pas lancer un gros batch pendant une démonstration temps réel.
+
+## 5. Points à trancher
+
+| Point | Constat | Qui |
+|---|---|---|
+| **Définition de H+1** | `problem_statement.md` vise l'heure qui commence à *t+1* ; la PR #17 vise `[t, t + 1 h[`. Cela change les décalages utilisables. | M3, M2 |
+| **Lancement des jobs Spark par Airflow** | L'image Airflow ne contient pas PySpark, et `docker-compose.yml` ne lui donne aucun accès au conteneur Spark. Le mécanisme reste à choisir. | M2 |
+| **Stock courant pour les tournées** | Le calcul du stock projeté exige le stock courant, mais M3 n'est pas consommateur déclaré de `station_state`. La lecture imposerait de passer par la table de correspondance. | M3, M4 |
+| **Lecture de Gold par le dashboard** | Lire Delta via Spark ajoute une session de 2 Go. Un export Parquet ou MongoDB l'éviterait. | M2, M4 |
+| **Mois de référence** | M1 a mesuré janvier 2025, M2 novembre 2026. Rejeu et Gold doivent porter sur le même mois pour être comparables. | M1, M2, M3 |
+| **Kafka vers Bronze** | `contracts/README.md` déclare Bronze consommateur de `station.status.v1`. Ce flux n'est pas dans le schéma : à confirmer ou à retirer. | M2 |
+| **Retard toléré et seuil préventif** | Le watermark de 5 min et le seuil de 20 % (PR #15) sont des propositions non validées. | M4, M1 |
+
+## 6. Comment lire ce dépôt
+
+Commencer par le [`README`](../README.md) pour lancer l'environnement, puis
+[`problem_statement.md`](problem_statement.md) pour la question métier et
+[`contracts/`](../contracts/README.md) pour les formats échangés. Suivre ensuite les données :
+[`ingestion/`](../ingestion/README.md) et [`replay/`](../replay/README.md) (M1) alimentent Kafka ;
+[`streaming/`](../streaming/README.md) (M4) produit l'état et les alertes ;
+[`lakehouse/`](../lakehouse/README.md) (M2) construit Bronze, Silver et Gold, orchestrés par
+[`airflow/`](../airflow/README.md) ; [`ml/`](../ml/README.md) et
+[`optimization/`](../optimization/README.md) (M3) produisent prévisions et tournées ;
+[`dashboard/`](../dashboard/README.md) (M4) les affiche. En support :
+[`docker/`](../docker/README.md) et [`scripts/`](../scripts/README.md) pour l'environnement,
+[`tests/`](../tests/README.md) pour les tests, [`notebooks/`](../notebooks/README.md) pour
+l'exploration, [`data/`](../data/README.md) pour les données locales non versionnées, et
+[`docs/`](README.md) pour la documentation : [infrastructure](infra.md), [sources](sources.md),
+[validation des sources](data_validation.md), [profilage des trajets](profilage_trips.md) et
+[correspondance des stations](station_mapping.md) (ces deux derniers dans la PR #20).
