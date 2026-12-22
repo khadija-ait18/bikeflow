@@ -1,5 +1,6 @@
 """Tester les prévisions et les archives horaires Open-Meteo pour New York."""
 
+import argparse
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,6 +36,10 @@ def verifier(doc, attendu):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mois-local", action="store_true",
+                        help="Inclure les dernières heures de janvier à New York")
+    args = parser.parse_args()
     debut = datetime.now(timezone.utc)
     dossier = Path(__file__).resolve().parents[1] / "data" / "raw" / "meteo" / debut.strftime("%Y%m%dT%H%M%S_%fZ")
     dossier.mkdir(parents=True)
@@ -42,6 +47,8 @@ def main():
     bilan = {}
     for nom, (url, options) in SOURCES.items():
         try:
+            if nom == "historique" and args.mois_local:
+                options = {**options, "end_date": "2025-02-01"}
             instant = datetime.now(timezone.utc)
             reponse = requests.get(url, params={**PARAMETRES, **options}, timeout=40)
             reponse.raise_for_status()
@@ -51,6 +58,14 @@ def main():
             else:
                 heures = pd.date_range(instant.date(), periods=24 * options["forecast_days"], freq="h", tz="UTC")
             taille = verifier(reponse.json(), heures)
+            if nom == "historique" and args.mois_local:
+                # Conserver le JSON brut et fournir les seules heures du mois local en UTC.
+                mois = pd.date_range("2025-01-01", "2025-02-01", inclusive="left",
+                                     freq="h", tz="America/New_York").tz_convert("UTC")
+                meteo = pd.DataFrame(reponse.json()["hourly"]).drop(columns="time")
+                meteo.index = heures
+                meteo.loc[mois].to_csv(dossier / "janvier_new_york.csv", index_label="time_utc")
+                print(f"Mois local : {len(mois)} heures, de {mois[0]} à {mois[-1]}")
             bilan[nom] = dict(url=reponse.url, collecte_utc=instant.isoformat(),
                               octets=len(reponse.content), heures=taille,
                               premiere=str(heures[0]), derniere=str(heures[-1]))

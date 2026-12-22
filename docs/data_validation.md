@@ -1,6 +1,10 @@
 # BikeFlow — Validation des sources et volumétrie
 
-**J1 · M1 · [Issue #7](https://github.com/khadija-ait18/bikeflow/issues/7) · Rapport en cours**
+**J1 · M1 · [Issue #7](https://github.com/khadija-ait18/bikeflow/issues/7) · Version proposée à la revue**
+
+## Décision proposée
+
+Les trois sources permettent de poursuivre le prototype. Les 2 124 475 trajets de janvier 2025 permettent de tester le traitement par lots. Pour le rejeu, 1 922 528 trajets ont deux codes associés à des fiches GBFS uniques. La validation géographique et la confirmation du fuseau des trajets restent nécessaires avant d’utiliser cette sélection pour une évaluation.
 
 ## Disponibilité des stations Citi Bike
 
@@ -19,7 +23,7 @@ Pour reproduire le contrôle depuis la racine du projet avec Pandas installé, e
 
 Les six champs contrôlés (capacité, vélos disponibles, places libres et trois indicateurs de service) ne présentent aucune valeur manquante sur les stations communes. Une capacité renseignée à zéro reste distincte d’une valeur manquante.
 
-Une jointure externe Pandas sur `station_id` avec vérification de l’unicité des deux côtés donne 2 521 correspondances et aucun identifiant orphelin. Ce contrôle porte sur les deux flux GBFS. La correspondance avec les trajets historiques reste à tester.
+Une jointure externe Pandas sur `station_id` avec vérification de l’unicité des deux côtés donne 2 521 correspondances et aucun identifiant orphelin. Ce contrôle porte sur les deux flux GBFS. La section historique présente le rapprochement distinct entre CSV et GBFS.
 
 - Sur 947 stations sans vélo disponible, 262 sont installées et ouvertes à la location. Sur 165 stations sans place disponible, 90 sont installées et ouvertes aux retours. Vérifier ces conditions avant de déclencher les alertes.
 - 24 fiches indiquent une capacité de zéro. Les 24 stations ont la location désactivée. Le contrat Kafka v1 exige une capacité positive. Conserver les données brutes, signaler ces fiches et les isoler avant publication. Éviter tout calcul de taux d’occupation avec un dénominateur nul.
@@ -69,7 +73,13 @@ Une requête de prévision par heure représente environ 39 792 octets par jour 
 
 Source météo à créditer : [Open-Meteo](https://open-meteo.com/). Les [conditions d’accès gratuit](https://open-meteo.com/en/terms) prévoient un usage non commercial avec moins de 600 appels par minute, 5 000 par heure et 10 000 par jour.
 
-La seconde collecte du 22 décembre à 14 h 27 UTC contient 48 heures de prévision (1 660 octets) et 744 heures historiques (21 711 octets). Les 792 horodatages et les deux séries de mesures sont identiques à ceux du premier test. La légère différence de taille ne révèle donc aucun changement météorologique. Deux observations à environ 12 minutes d’écart ne permettent pas de déterminer la cadence de renouvellement.
+La collecte du 22 décembre à 14 h 27 UTC contient 48 heures de prévision (1 660 octets) et 744 heures historiques (21 711 octets). Les 792 horodatages et les deux séries de mesures sont identiques à ceux du premier test. La légère différence de taille ne révèle donc aucun changement météorologique. Deux observations à environ 12 minutes d’écart ne permettent pas de déterminer la cadence de renouvellement.
+
+### Actualisation et couverture locale
+
+Les quatre relevés du 22 décembre 2026 portent sur les mêmes 48 heures cibles. Les séries de 14 h 15, 14 h 26 et 14 h 27 UTC sont identiques. À 14 h 55 UTC, 16 températures diffèrent de celles de 14 h 27 et aucune précipitation ne change. Les relevés montrent au moins une révision entre ces deux appels. Leur espacement de 28 minutes ne suffit pas à établir une période de mise à jour. La [documentation des modèles](https://open-meteo.com/en/docs) indique des cadences variables selon le modèle. Le test utilise la sélection automatique et un point unique pour tout le réseau.
+
+Si les horaires des trajets sont en heure de New York, janvier local couvre le 1er janvier à 05 h UTC jusqu’au 1er février à 05 h UTC exclu. La requête initiale de janvier UTC omettait donc les cinq dernières heures locales. Le test avec `--mois-local` du 22 décembre à 14 h 55 UTC a récupéré 768 heures sur deux dates limites incluses (22 388 octets), puis sélectionné 744 heures distinctes pour le mois local. Utiliser la colonne `time_utc` du fichier `janvier_new_york.csv` après conversion des trajets en UTC. Cette sélection couvre les départs du mois. Pour les arrivées du mois suivant, étendre la fenêtre si nécessaire.
 
 ## Historique Citi Bike — janvier 2025
 
@@ -86,7 +96,7 @@ Les trois fichiers ont les mêmes 13 colonnes. Conserver les identifiants en tex
 
 ### Contrôles pour la jointure M1–M2
 
-Le décompte porte sur les enregistrements CSV avant dédoublonnage par `ride_id`. Aucune ligne rejetée pour nombre de colonnes incorrect ou en-tête répété. Il manque 564 identifiants de départ et 4 322 identifiants de retour. Ces deux populations peuvent se recouper.
+Le décompte porte sur les enregistrements CSV avant dédoublonnage par `ride_id`. Aucune ligne rejetée pour nombre de colonnes incorrect ou en-tête répété. Il manque 564 identifiants de départ et 4 322 identifiants de retour. Les deux identifiants manquent sur 92 lignes.
 
 Sur 2 277 codes de station distincts non vides, aucun ne correspond directement à `station_id` dans les fiches GBFS du 21 décembre 2026. En revanche, 2 112 codes correspondent chacun à un seul `short_name` (92,75 %), soit 2 027 654 départs et 2 012 849 retours associés séparément. Les 165 autres codes restent à examiner. Les stations peuvent avoir changé entre les deux périodes.
 
@@ -115,11 +125,15 @@ Aucune coordonnée renseignée ne dépasse les bornes géographiques de latitude
 
 La couverture des trajets complets atteint **90,49 %** avant vérification des noms et coordonnées. Pour le rejeu, conserver ces candidats et documenter les exclusions. Pour les agrégats horaires, M2 peut exploiter séparément chaque départ ou retour valide, même si l’autre extrémité est inconnue.
 
-### Reproduction
+## Reproduction
 
 Depuis la racine du projet, exécuter les commandes suivantes avec Python. L'analyse lit le ZIP directement et utilise la dernière fiche GBFS disponible. Une autre date de référence peut modifier les correspondances.
 
 ```powershell
+python ingestion/collecter_gbfs.py
+python ingestion/analyser_gbfs.py
+python ingestion/frequence_gbfs.py
+python ingestion/explorer_meteo.py --mois-local
 python ingestion/telecharger_historique.py
 python ingestion/analyser_historique.py
 python ingestion/qualite_historique.py
@@ -127,7 +141,12 @@ python ingestion/qualite_historique.py
 
 Conserver le ZIP et les bilans JSON dans `data/raw/citibike/` hors du dépôt public, conformément aux précautions de diffusion de [l’inventaire des sources](sources.md).
 
-## Vérifications restantes
+## Limites et mesures prévues
 
-- Vérifier les limites d’accès GBFS et prolonger la mesure pour couvrir plusieurs heures.
-- Vérifier la couverture météo en heure locale du mois retenu et la stabilité des correspondances de stations avec M2.
+| Source | Limite observée ou documentée | Conséquence pour BikeFlow |
+|---|---|---|
+| GBFS | Accès testé sans clé. Aucun quota chiffré identifié sur la [page des données](https://citibikenyc.com/system-data). Mesures courtes sur un seul jour. | Respecter le TTL, ralentir en cas de limitation, journaliser les pannes et préparer le rejeu. Prolonger les mesures avant de dimensionner le streaming. |
+| Trajets mensuels | [Citi Bike](https://citibikenyc.com/system-data) filtre notamment les trajets du personnel de maintenance et les trajets de moins d’une minute. La [politique de partage](https://citibikenyc.com/data-sharing-policy) encadre leur redistribution. | Les trajets réalisés ne décrivent ni la demande insatisfaite ni les stocks exacts. Documenter les hypothèses de simulation et conserver les données brutes hors GitHub. |
+| Météo | La météo historique reconstituée peut différer des prévisions connues au moment de la décision. | Distinguer analyse rétrospective et évaluation prédictive. Conserver l’heure de collecte et ne retenir que les prévisions disponibles à la décision. |
+
+M2 vérifiera avec M1 les coordonnées et les noms des stations associées et le fuseau des CSV. Les tests J1 portent sur les sources et leur volume. La publication Kafka et l’évaluation du rejeu relèvent des jalons suivants.
