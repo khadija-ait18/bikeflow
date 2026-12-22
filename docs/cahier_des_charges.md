@@ -21,11 +21,13 @@ Voir la [problématique de M3](problem_statement.md). M3 et M2 doivent confirmer
 |---|---|---|
 | Citi Bike GBFS | 2 521 stations communes, 2 334 995 octets pour les deux JSON | Isoler 24 capacités égales à zéro avant publication |
 | Open-Meteo, point central de New York | 48 pas horaires de prévision et 744 pas historiques pour janvier 2025 | Un point unique ne décrit pas les variations locales |
-| Trajets Citi Bike | Janvier 2025 proposé pour un premier mois | Télécharger le ZIP, compter tous les CSV et vérifier les identifiants |
+| Trajets Citi Bike | Janvier 2025, 3 CSV, 414,21 Mo et 2 124 475 trajets distincts | Valider les correspondances géographiques et le fuseau des horaires |
 
 Avec une collecte des états chaque minute, une fiche réseau par jour et une requête de prévision par heure, le stockage brut estimé est de 1,40 Go par jour hors archives, réplication et journaux. Les écarts de publication GBFS observés sont de 60 ou 120 secondes. La cadence de collecte proposée reste à valider sur une période plus longue.
 
-Voir l’[inventaire](sources.md) et le futur rapport de [validation des sources #7](https://github.com/khadija-ait18/bikeflow/issues/7).
+Pour le rejeu, 1 922 528 trajets (90,49 %) ont deux codes associés chacun à une fiche GBFS unique via `short_name`. Les codes historiques ne correspondent pas directement à `station_id`. M1 et M2 vérifieront les noms et les coordonnées avant de retenir les stations. Si les trajets sont horodatés en heure de New York, utiliser la série météo couvrant janvier local et convertir les heures en UTC pour la jointure.
+
+Voir l’[inventaire](sources.md) et le [rapport de validation proposé dans la PR #18](https://github.com/khadija-ait18/bikeflow/pull/18) pour les mesures et leurs limites.
 
 ## 4. Exigences vérifiables
 
@@ -52,7 +54,7 @@ M2 complétera le [guide d’infrastructure](infra.md) par les choix de partitio
 
 ## 7. Validation du jalon
 
-- [ ] M1 termine les mesures historiques et consigne les conditions d’accès.
+- [x] M1 a mesuré les volumes et documenté les conditions d’accès dans la PR #18.
 - [ ] M2 valide le schéma d’architecture et les interfaces.
 - [ ] M3 valide les cibles et le protocole d’évaluation.
 - [ ] M4 valide les règles d’alerte et les besoins du tableau de bord.
