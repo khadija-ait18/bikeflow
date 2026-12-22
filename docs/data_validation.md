@@ -1,0 +1,76 @@
+# BikeFlow — Validation des sources et volumétrie
+
+**J1 · M1 · [Issue #7](https://github.com/khadija-ait18/bikeflow/issues/7) · Rapport en cours**
+
+## Disponibilité des stations Citi Bike
+
+Le 21 décembre 2026 à 13 h 16 UTC, le script `ingestion/collecter_gbfs.py` a interrogé le [catalogue GBFS](https://gbfs.citibikenyc.com/gbfs/gbfs.json) et enregistré les deux réponses JSON dans le dossier local `data/raw/20261221T131655_554825Z/`. Les tailles ci-dessous correspondent aux fichiers enregistrés sur disque.
+
+| Flux | Lignes dans data.stations | Identifiants distincts | Octets | TTL annoncé |
+|---|---:|---:|---:|---:|
+| [station_information](https://gbfs.lyft.com/gbfs/1.1/bkn/en/station_information.json) | 2 521 | 2 521 | 1 364 451 | 60 s |
+| [station_status](https://gbfs.lyft.com/gbfs/1.1/bkn/en/station_status.json) | 2 521 | 2 521 | 970 544 | 60 s |
+
+Les fiches décrivent les stations (`station_id` en texte, `name`, coordonnées `lat` et `lon`, capacité entière). Les états contiennent les compteurs de vélos et de places disponibles ou indisponibles, les indicateurs de service codés 0 ou 1 et l’heure de dernière observation `last_reported` en secondes Unix.
+
+### Qualité et conséquences pour le traitement
+
+Pour reproduire le contrôle depuis la racine du projet avec Pandas installé, exécuter `python ingestion/analyser_gbfs.py data/raw/20261221T131655_554825Z` sur la collecte locale. Sans argument, le script sélectionne le dernier dossier horodaté contenant les deux JSON.
+
+Les six champs contrôlés (capacité, vélos disponibles, places libres et trois indicateurs de service) ne présentent aucune valeur manquante sur les stations communes. Une capacité renseignée à zéro reste distincte d’une valeur manquante.
+
+Une jointure externe Pandas sur `station_id` avec vérification de l’unicité des deux côtés donne 2 521 correspondances et aucun identifiant orphelin. Ce contrôle porte sur les deux flux GBFS. La correspondance avec les trajets historiques reste à tester.
+
+- Sur 947 stations sans vélo disponible, 262 sont installées et ouvertes à la location. Sur 165 stations sans place disponible, 90 sont installées et ouvertes aux retours. Vérifier ces conditions avant de déclencher les alertes.
+- 24 fiches indiquent une capacité de zéro. Les 24 stations ont la location désactivée. Le contrat Kafka v1 exige une capacité positive. Conserver les données brutes, signaler ces fiches et les isoler avant publication. Éviter tout calcul de taux d’occupation avec un dénominateur nul.
+
+Après application du critère de capacité entière positive, 2 497 stations sur 2 521 (99,05 %) restent dans l’analyse. Le retrait des 24 stations ne change aucun des deux décomptes sur cet instantané (262 stations vides ouvertes à la location et 90 pleines ouvertes aux retours). Ce contrôle concerne uniquement la capacité, avant validation complète du message Kafka.
+
+### Estimation du stockage quotidien
+
+Pour une fiche réseau complète par jour et un instantané des états par minute, à taille constante, le stockage brut estimé est de **1 398 947 811 octets par jour**, soit **1,40 Go** (base décimale). Calcul effectué avec 1 364 451 + 1 440 × 970 544. Cette hypothèse exclut la météo, les archives, les journaux et Kafka.
+
+### Fréquence observée le 21 décembre 2026
+
+Le script `python ingestion/frequence_gbfs.py` a effectué trois relevés de chaque flux entre 14 h 58 min 51 s et 15 h 01 min 05 s UTC. Les deux flux annoncent un TTL de 60 s. Avec le temps de téléchargement, les relevés successifs d’un même flux sont espacés de 65 puis 67 secondes. Les six réponses contiennent chacune 2 521 stations. Trace locale dans `data/raw/frequence_20261221T145849_201751Z.csv`.
+
+| Flux | Relevés | Écart de last_updated | Stations dont la ligne diffère |
+|---|---|---:|---:|
+| station_information | 1 → 2 | 60 s | 2 |
+| station_information | 2 → 3 | 60 s | 0 |
+| station_status | 1 → 2 | 120 s | 2 429 |
+| station_status | 2 → 3 | 60 s | 1 749 |
+
+Le TTL indique la durée de cache annoncée. Les écarts de publication observés ne garantissent pas une périodicité fixe. Un relevé intermédiaire peut avoir échappé à la collecte. La comparaison porte sur la ligne complète par identifiant, y compris `last_reported`. Un changement ne signifie donc pas nécessairement qu’un vélo a été déplacé. Pour le prototype, commencer par une interrogation des états toutes les 60 s et confirmer cette hypothèse sur une période plus longue.
+
+### Deuxième mesure du 21 décembre 2026
+
+Le fichier local `data/raw/frequence_20261221T151802_187083Z.csv` couvre 15 h 18 min 06 s à 15 h 20 min 21 s UTC. Chaque réponse contient 2 521 stations et annonce un TTL de 60 secondes.
+
+| Flux | Écarts de collecte | Écarts de publication | Lignes modifiées par intervalle |
+|---|---|---|---|
+| station_information | 65 s puis 67 s | 120 s puis 60 s | 2 puis 2 |
+| station_status | 66 s puis 67 s | 60 s puis 120 s | 1 759 puis 2 320 |
+
+Sur les deux campagnes, on observe cinq écarts de 60 s et trois de 120 s. Ces écarts ne mesurent pas le retard des événements dans Spark. Pour évaluer le watermark proposé de cinq minutes, observer les heures des événements en retard par rapport au maximum déjà vu dans le flux.
+
+## Open-Meteo — New York
+
+Le 22 décembre 2026 à 14 h 15 UTC, `python ingestion/explorer_meteo.py` a testé deux requêtes sans clé pour le point 40,7128° N, 74,0060° O. Les réponses JSON et le bilan avec les URL exactes se trouvent localement dans `data/raw/meteo/20261222T141524_859404Z/`.
+
+| API | Plage UTC incluse | Heures | Octets JSON |
+|---|---|---:|---:|
+| [Prévisions](https://open-meteo.com/en/docs) | 22 décembre 00 h au 23 décembre 2026 23 h | 48 | 1 658 |
+| [Archives](https://open-meteo.com/en/docs/historical-weather-api) | 1er janvier 00 h au 31 janvier 2025 23 h | 744 | 21 710 |
+
+Les tableaux horaires contiennent les dates UTC, la température à 2 m en °C et les précipitations en mm. Aucun trou, doublon horaire, relevé manquant ou cumul négatif détecté. La prévision couvre deux jours civils à partir de minuit UTC. Pour H+1, choisir l’heure cible et conserver la date de collecte pour éviter d’utiliser une prévision reçue après la décision.
+
+Une requête de prévision par heure représente environ 39 792 octets par jour à taille constante. Total avec GBFS estimé à 1 398 987 603 octets par jour hors archives et métadonnées. Ce scénario mutualise un point météo pour tout le réseau. Le pas horaire des données ne mesure pas la fréquence de renouvellement du modèle.
+
+Source météo à créditer : [Open-Meteo](https://open-meteo.com/). Les [conditions d’accès gratuit](https://open-meteo.com/en/terms) prévoient un usage non commercial avec moins de 600 appels par minute, 5 000 par heure et 10 000 par jour.
+
+## Vérifications restantes
+
+- Vérifier les limites d’accès GBFS et prolonger la mesure pour couvrir plusieurs heures.
+- Télécharger l’archive mensuelle Citi Bike retenue, relever les tailles ZIP et CSV, les colonnes et le nombre total de trajets hors en-têtes sur tous les CSV.
+- Comparer les prévisions sur plusieurs collectes pour les mêmes heures cibles et vérifier la couverture en heure locale du mois retenu.
