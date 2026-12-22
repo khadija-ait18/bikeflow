@@ -1,0 +1,15 @@
+{
+  "$comment": "DOIT être rejeté : hour_start non tronqué à l'heure et sans Z, departures négatif, arrivals en texte, station_id numérique, departures_lag_24h absent.",
+  "station_id": 6140.05,
+  "hour_start": "2026-11-10 13:27:00",
+  "hour_local": "2026-11-10T08:27:00-05:00",
+  "departures": -1,
+  "arrivals": "31",
+  "temperature": 7.4,
+  "precipitation": 0.0,
+  "departures_lag_1h": 12,
+  "departures_lag_168h": 22,
+  "arrivals_lag_1h": 9,
+  "arrivals_lag_24h": 30,
+  "arrivals_lag_168h": 0
+}

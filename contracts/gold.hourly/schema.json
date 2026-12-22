@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/khadija-ait18/bikeflow/contracts/gold.hourly/schema.json",
+  "title": "gold.hourly",
+  "description": "Départs et arrivées par station et par heure UTC, avec météo et décalages (table Delta Gold). Une ligne JSON = une ligne de la table. Propriétaire : M2.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "station_id", "hour_start", "hour_local", "departures", "arrivals",
+    "temperature", "precipitation",
+    "departures_lag_1h", "departures_lag_24h", "departures_lag_168h",
+    "arrivals_lag_1h", "arrivals_lag_24h", "arrivals_lag_168h"
+  ],
+  "properties": {
+    "$comment": {"type": "string", "description": "Réservé aux exemples (explication), absent de la table."},
+    "station_id": {
+      "description": "Identifiant normalisé de silver.trips (= short_name GBFS), en texte.",
+      "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^\\S(.*\\S)?$"
+    },
+    "hour_start": {
+      "description": "Début de l'heure, UTC, tronqué à l'heure. Intervalle [hour_start, hour_start + 1 h[.",
+      "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:00:00Z$"
+    },
+    "hour_local": {
+      "description": "Même instant en heure de New York, ISO 8601 avec décalage (-04:00 EDT, -05:00 EST).",
+      "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:00:00-0[45]:00$"
+    },
+    "departures": {"type": "integer", "minimum": 0, "description": "Trajets partis de la station pendant l'heure."},
+    "arrivals": {"type": "integer", "minimum": 0, "description": "Trajets arrivés à la station pendant l'heure."},
+    "temperature": {
+      "description": "Température à 2 m (°C), Open-Meteo. Null tant que la météo n'est pas jointe.",
+      "type": ["number", "null"], "minimum": -40, "maximum": 50
+    },
+    "precipitation": {
+      "description": "Précipitations de l'heure (mm), Open-Meteo. Null tant que la météo n'est pas jointe.",
+      "type": ["number", "null"], "minimum": 0, "maximum": 200
+    },
+    "departures_lag_1h": {"$ref": "#/$defs/lag"},
+    "departures_lag_24h": {"$ref": "#/$defs/lag"},
+    "departures_lag_168h": {"$ref": "#/$defs/lag"},
+    "arrivals_lag_1h": {"$ref": "#/$defs/lag"},
+    "arrivals_lag_24h": {"$ref": "#/$defs/lag"},
+    "arrivals_lag_168h": {"$ref": "#/$defs/lag"}
+  },
+  "$defs": {
+    "lag": {
+      "description": "Valeur de la même station à hour_start − k heures (UTC). Null si cette heure est avant le début de l'historique.",
+      "type": ["integer", "null"], "minimum": 0
+    }
+  }
+}

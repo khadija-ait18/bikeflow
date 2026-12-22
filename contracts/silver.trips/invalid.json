@@ -1,0 +1,16 @@
+{
+  "$comment": "DOIT être rejeté : start_time en heure locale sans Z, start_station_id numérique (perd « 6131.1 » vs « 6131.10 »), duration_s négative, member_casual hors enum.",
+  "trip_id": "1000000000000000002",
+  "rideable_type": "classic_bike",
+  "start_time": "2026-11-01 01:59:18.232",
+  "end_time": "2026-11-01T05:00:21.960Z",
+  "start_station_id": 6131.1,
+  "end_station_id": "6140.05",
+  "start_lat": 40.7417,
+  "start_lng": -73.9841,
+  "end_lat": 40.74173969,
+  "end_lng": -73.99415556,
+  "member_casual": "subscriber",
+  "duration_s": -3537,
+  "ingest_date": "2026-12-21"
+}
