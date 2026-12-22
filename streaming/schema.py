@@ -67,8 +67,8 @@ def validate_event(event):
 
     # 2. Vérifier les identifiants
     for field in ("event_id", "station_id"):
-        if not isinstance(event[field], str):
-            errors.append(f"{field} doit être une chaîne")
+        if not isinstance(event[field], str) or not event[field].strip():
+            errors.append(f"{field} doit être une chaîne non vide")
 
     # 3. Vérifier les dates
     for field in ("event_time", "ingest_time"):
