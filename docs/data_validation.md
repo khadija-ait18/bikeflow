@@ -69,8 +69,41 @@ Une requête de prévision par heure représente environ 39 792 octets par jour 
 
 Source météo à créditer : [Open-Meteo](https://open-meteo.com/). Les [conditions d’accès gratuit](https://open-meteo.com/en/terms) prévoient un usage non commercial avec moins de 600 appels par minute, 5 000 par heure et 10 000 par jour.
 
+La seconde collecte du 22 décembre à 14 h 27 UTC contient 48 heures de prévision (1 660 octets) et 744 heures historiques (21 711 octets). Les 792 horodatages et les deux séries de mesures sont identiques à ceux du premier test. La légère différence de taille ne révèle donc aucun changement météorologique. Deux observations à environ 12 minutes d’écart ne permettent pas de déterminer la cadence de renouvellement.
+
+## Historique Citi Bike — janvier 2025
+
+Le 22 décembre 2026, téléchargement de [l’archive mensuelle](https://s3.amazonaws.com/tripdata/202501-citibike-tripdata.zip) de 414 213 312 octets. Contrôle CRC réussi. Empreinte SHA-256 locale : `ed3b0138903960afe50386ab44fec8bf52d69474b26f5c0af83e648094aea096`.
+
+| Fichier | Octets CSV | Enregistrements hors en-tête |
+|---|---:|---:|
+| 202501-citibike-tripdata_1.csv | 195 009 639 | 1 000 000 |
+| 202501-citibike-tripdata_2.csv | 194 993 655 | 1 000 000 |
+| 202501-citibike-tripdata_3.csv | 24 209 588 | 124 475 |
+| Total | 414 212 882 | 2 124 475 |
+
+Les trois fichiers ont les mêmes 13 colonnes. Conserver les identifiants en texte (`ride_id`, `start_station_id`, `end_station_id`), convertir les horaires (`started_at`, `ended_at`) après confirmation du fuseau et les coordonnées en décimaux (`start_lat`, `start_lng`, `end_lat`, `end_lng`). Les autres champs sont textuels (`rideable_type`, `start_station_name`, `end_station_name`, `member_casual`).
+
+### Contrôles pour la jointure M1–M2
+
+Le décompte porte sur les enregistrements CSV avant dédoublonnage par `ride_id`. Aucune ligne rejetée pour nombre de colonnes incorrect ou en-tête répété. Il manque 564 identifiants de départ et 4 322 identifiants de retour. Ces deux populations peuvent se recouper.
+
+Sur 2 277 codes de station distincts non vides, aucun ne correspond directement à `station_id` dans les fiches GBFS du 21 décembre 2026. En revanche, 2 112 codes correspondent chacun à un seul `short_name` (92,75 %), soit 2 027 654 départs et 2 012 849 retours associés séparément. Les 165 autres codes restent à examiner. Les stations peuvent avoir changé entre les deux périodes.
+
+Construire une table de correspondance de `short_name` vers `station_id`, contrôler les noms et les coordonnées avant validation, puis isoler les cas non résolus. Ne pas remplacer la clé Kafka par le code historique.
+
+### Reproduction
+
+Depuis la racine du projet, exécuter les commandes suivantes avec Python. L'analyse lit le ZIP directement et utilise la dernière fiche GBFS disponible. Une autre date de référence peut modifier les correspondances.
+
+```powershell
+python ingestion/telecharger_historique.py
+python ingestion/analyser_historique.py
+```
+
+Conserver le ZIP et les bilans JSON dans `data/raw/citibike/` hors du dépôt public, conformément aux précautions de diffusion de [l’inventaire des sources](sources.md).
+
 ## Vérifications restantes
 
 - Vérifier les limites d’accès GBFS et prolonger la mesure pour couvrir plusieurs heures.
-- Télécharger l’archive mensuelle Citi Bike retenue, relever les tailles ZIP et CSV, les colonnes et le nombre total de trajets hors en-têtes sur tous les CSV.
-- Comparer les prévisions sur plusieurs collectes pour les mêmes heures cibles et vérifier la couverture en heure locale du mois retenu.
+- Vérifier la couverture météo en heure locale du mois retenu et la stabilité des correspondances de stations avec M2.
