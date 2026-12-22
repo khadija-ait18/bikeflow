@@ -15,76 +15,146 @@ contrats Silver/Gold, M2). Les liens vers les fichiers de la PR #20 fonctionnero
 
 ## 1. Vue d'ensemble
 
+**(a) Vue d'ensemble**
+
 ```mermaid
 flowchart TB
-  AIRFLOW{{"Airflow : DAG collecte,<br/>qualité, agrégation, export<br/><b>M2</b>"}}
-
-  subgraph BATCH["Chaîne batch"]
-    METEO["Open-Meteo historique<br/><b>source externe</b>"]
-    CSV["CSV mensuels Citi Bike<br/><b>source externe</b>"]
-    BRONZE[("Delta Bronze<br/><b>M2</b>")]
-    SILVER[("Delta Silver : trips<br/><b>M2</b>")]
-    HOURLY[("Delta Gold : hourly<br/><b>M2</b>")]
-    ML["ML, prévision H+1<br/><b>M3</b>"]
-    PRED[("Delta Gold : predictions<br/><b>M3</b>")]
-    TOUR["Heuristique de tournées<br/><b>M3</b>"]
-    ROUTES[("Delta Gold : routes<br/><b>M3</b>")]
-  end
-
-  MAP[/"Correspondance des stations<br/>short_name ↔ gbfs_station_id<br/><b>M2</b>"/]
+  SRC["Sources externes<br/>GBFS, CSV, météo"]
 
   subgraph RT["Chaîne temps réel"]
-    REJEU["Simulateur de rejeu<br/><b>M1</b>"]
-    GBFS["API GBFS Citi Bike<br/><b>source externe</b>"]
-    PROD["Producteur Python<br/><b>M1</b>"]
-    KAFKA[["Kafka : station.status.v1<br/>clé station_id<br/><b>M1</b>"]]
-    STREAM["Spark Structured Streaming<br/><b>M4</b>"]
-    MONGO[("MongoDB :<br/>station_state + alerts<br/><b>M4</b>")]
+    KAFKA[["Kafka<br/><b>M1</b>"]]
+    STREAM["Spark Streaming<br/><b>M4</b>"]
+    MONGO[("MongoDB<br/><b>M4</b>")]
   end
 
-  DASH["Dashboard Streamlit<br/><b>M4</b>"]
+  AIRFLOW{{"Airflow<br/><b>M2</b>"}}
 
-  AIRFLOW ==>|"orchestre le batch seulement"| BATCH
+  subgraph BATCH["Chaîne batch"]
+    BRONZE[("Delta Bronze<br/><b>M2</b>")]
+    SILVER[("Delta Silver<br/><b>M2</b>")]
+    GOLD[("Delta Gold<br/><b>M2, M3</b>")]
+    ML["ML et tournées<br/><b>M3</b>"]
+  end
 
-  METEO -->|"JSON Open-Meteo"| BRONZE
-  CSV -->|"CSV, 13 colonnes"| BRONZE
-  BRONZE -->|"trajets bruts"| SILVER
-  SILVER -->|"silver.trips"| HOURLY
-  BRONZE -->|"météo horaire UTC"| HOURLY
-  HOURLY -->|"gold.hourly"| ML
-  ML -->|"gold.predictions"| PRED
-  PRED -->|"gold.predictions"| TOUR
-  TOUR -->|"gold.routes"| ROUTES
+  DASH["Dashboard<br/><b>M4</b>"]
 
-  CSV -->|"CSV, 13 colonnes"| REJEU
-  REJEU -->|"états source=replay"| PROD
-  GBFS -->|"JSON GBFS, source=live"| PROD
-  PROD -->|"station.status.v1"| KAFKA
+  SRC -->|"station.status.v1"| KAFKA
   KAFKA -->|"station.status.v1"| STREAM
-  STREAM -->|"station_state, alerts"| MONGO
+  STREAM -->|"station_state<br/>alerts"| MONGO
+  MONGO -->|"station_state<br/>alerts"| DASH
 
-  HOURLY -->|"gold.hourly"| DASH
-  PRED -->|"gold.predictions"| DASH
-  ROUTES -->|"gold.routes"| DASH
-  MONGO -->|"station_state, alerts"| DASH
+  SRC -->|"CSV, JSON"| BRONZE
+  BRONZE -->|"données brutes"| SILVER
+  SILVER -->|"silver.trips"| GOLD
+  GOLD -->|"gold.hourly"| ML
+  ML -->|"gold.predictions<br/>gold.routes"| GOLD
+  GOLD -->|"tables Gold"| DASH
 
-  CSV -.->|"short_name"| MAP
-  GBFS -.->|"station_information"| MAP
-  MAP -.->|"station_mapping"| REJEU
-  MAP -.->|"station_mapping"| HOURLY
-  MAP -.->|"station_mapping"| TOUR
-  MAP -.->|"station_mapping"| DASH
+  AIRFLOW ==>|"orchestre"| BATCH
 
   classDef m1 fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
   classDef m2 fill:#dcfce7,stroke:#15803d,color:#0f172a
   classDef m3 fill:#fef3c7,stroke:#b45309,color:#0f172a
   classDef m4 fill:#fce7f3,stroke:#be185d,color:#0f172a
   classDef ext fill:#f1f5f9,stroke:#64748b,color:#0f172a
-  class REJEU,PROD,KAFKA m1
+  class KAFKA m1
+  class BRONZE,SILVER,GOLD,AIRFLOW m2
+  class ML m3
+  class STREAM,MONGO,DASH m4
+  class SRC ext
+```
+
+**(b) Détail de la chaîne batch**
+
+```mermaid
+flowchart TB
+  AIRFLOW{{"Airflow<br/>DAG batch<br/><b>M2</b>"}}
+
+  METEO["Open-Meteo<br/>historique<br/><b>externe</b>"]
+  CSV["CSV Citi Bike<br/>mensuels<br/><b>externe</b>"]
+  GBFS["API GBFS<br/>Citi Bike<br/><b>externe</b>"]
+  MAP[/"Correspondance<br/>des stations<br/><b>M2</b>"/]
+
+  subgraph BATCH["Chaîne batch"]
+    BRONZE[("Delta Bronze<br/><b>M2</b>")]
+    SILVER[("Delta Silver<br/>trips<br/><b>M2</b>")]
+    HOURLY[("Delta Gold<br/>hourly<br/><b>M2</b>")]
+    ML["ML<br/>prévision H+1<br/><b>M3</b>"]
+    PRED[("Delta Gold<br/>predictions<br/><b>M3</b>")]
+    TOUR["Tournées<br/>heuristique<br/><b>M3</b>"]
+    ROUTES[("Delta Gold<br/>routes<br/><b>M3</b>")]
+  end
+
+  DASH["Dashboard<br/>Streamlit<br/><b>M4</b>"]
+
+  AIRFLOW ==>|"orchestre"| BATCH
+
+  METEO -->|"JSON Open-Meteo"| BRONZE
+  CSV -->|"CSV, 13 colonnes"| BRONZE
+  BRONZE -->|"trajets bruts"| SILVER
+  SILVER -->|"silver.trips"| HOURLY
+  BRONZE -->|"météo horaire<br/>UTC"| HOURLY
+  HOURLY -->|"gold.hourly"| ML
+  ML -->|"gold.predictions"| PRED
+  PRED -->|"gold.predictions"| TOUR
+  TOUR -->|"gold.routes"| ROUTES
+
+  HOURLY -->|"gold.hourly"| DASH
+  PRED -->|"gold.predictions"| DASH
+  ROUTES -->|"gold.routes"| DASH
+
+  CSV -.->|"short_name"| MAP
+  GBFS -.->|"station_information"| MAP
+  MAP -.->|"station_mapping"| HOURLY
+  MAP -.->|"station_mapping"| TOUR
+
+  classDef m2 fill:#dcfce7,stroke:#15803d,color:#0f172a
+  classDef m3 fill:#fef3c7,stroke:#b45309,color:#0f172a
+  classDef m4 fill:#fce7f3,stroke:#be185d,color:#0f172a
+  classDef ext fill:#f1f5f9,stroke:#64748b,color:#0f172a
   class BRONZE,SILVER,HOURLY,MAP,AIRFLOW m2
   class ML,PRED,TOUR,ROUTES m3
-  class STREAM,MONGO,DASH m4
+  class DASH m4
   class GBFS,CSV,METEO ext
+```
+
+**(c) Détail de la chaîne temps réel**
+
+```mermaid
+flowchart TB
+  CSV["CSV Citi Bike<br/>mensuels<br/><b>externe</b>"]
+  MAP[/"Correspondance<br/>des stations<br/><b>M2</b>"/]
+
+  subgraph RT["Chaîne temps réel"]
+    GBFS["API GBFS<br/>Citi Bike<br/><b>externe</b>"]
+    REJEU["Simulateur<br/>de rejeu<br/><b>M1</b>"]
+    PROD["Producteur<br/>Python<br/><b>M1</b>"]
+    KAFKA[["Kafka<br/>clé station_id<br/><b>M1</b>"]]
+    STREAM["Spark Structured<br/>Streaming<br/><b>M4</b>"]
+    MONGO[("MongoDB<br/><b>M4</b>")]
+  end
+
+  DASH["Dashboard<br/>Streamlit<br/><b>M4</b>"]
+
+  CSV -->|"CSV, 13 colonnes"| REJEU
+  GBFS -->|"JSON GBFS<br/>source=live"| PROD
+  REJEU -->|"états<br/>source=replay"| PROD
+  PROD -->|"station.status.v1"| KAFKA
+  KAFKA -->|"station.status.v1"| STREAM
+  STREAM -->|"station_state<br/>alerts"| MONGO
+  MONGO -->|"station_state<br/>alerts"| DASH
+
+  MAP -.->|"station_mapping"| REJEU
+  MAP -.->|"station_mapping"| DASH
+
+  classDef m1 fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
+  classDef m2 fill:#dcfce7,stroke:#15803d,color:#0f172a
+  classDef m4 fill:#fce7f3,stroke:#be185d,color:#0f172a
+  classDef ext fill:#f1f5f9,stroke:#64748b,color:#0f172a
+  class REJEU,PROD,KAFKA m1
+  class MAP m2
+  class STREAM,MONGO,DASH m4
+  class GBFS,CSV ext
 ```
 
 **Lecture.** Traits pleins : données, avec le contrat qui circule. Pointillés : table de
