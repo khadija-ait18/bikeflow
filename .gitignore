@@ -1,22 +1,51 @@
 
-# Python virtual environment
+# --- Secrets ---------------------------------------------------------------
+.env
+*.env
+.env.local
+!.env.example
+
+# --- Données (jamais dans git) ---------------------------------------------
+data/*
+!data/.gitkeep
+!data/README.md
+*.parquet
+*.csv
+*.csv.gz
+*.zip
+
+# Petits fichiers fictifs autorisés pour les contrats et les tests
+!contracts/**/*.csv
+!tests/fixtures/**/*.csv
+
+# --- Delta Lake / Spark ----------------------------------------------------
+_delta_log/
+spark-warehouse/
+metastore_db/
+derby.log
+checkpoints/
+**/checkpoint*/
+*.crc
+
+# --- Airflow ---------------------------------------------------------------
+airflow/logs/
+logs/
+airflow.cfg
+airflow.db
+*.generated
+
+# --- Python ----------------------------------------------------------------
+__pycache__/
+*.py[cod]
 .venv/
 venv/
-
-# Python cache
-__pycache__/
-*.pyc
 .pytest_cache/
+*.egg-info/
 
-# Environment variables and secrets
-.env
-.env.local
-
-# Spark local files
-checkpoints/
-spark-warehouse/
-derby.log
-metastore_db/
-
-# Logs
+# --- Logs ------------------------------------------------------------------
 *.log
+
+# --- Notebooks / IDE -------------------------------------------------------
+.ipynb_checkpoints/
+.DS_Store
+.idea/
