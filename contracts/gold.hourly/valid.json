@@ -1,0 +1,16 @@
+{
+  "$comment": "Valeurs fictives. 2026-11-10 13:00 UTC = 08:00 à New York (EST). Météo pas encore jointe : null.",
+  "station_id": "6140.05",
+  "hour_start": "2026-11-10T13:00:00Z",
+  "hour_local": "2026-11-10T08:00:00-05:00",
+  "departures": 27,
+  "arrivals": 31,
+  "temperature": null,
+  "precipitation": null,
+  "departures_lag_1h": 12,
+  "departures_lag_24h": 24,
+  "departures_lag_168h": 22,
+  "arrivals_lag_1h": 9,
+  "arrivals_lag_24h": 30,
+  "arrivals_lag_168h": 0
+}
