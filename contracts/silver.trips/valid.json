@@ -1,0 +1,16 @@
+{
+  "$comment": "Trajet fictif : départ 2026-11-09 13:52 à New York (EST, UTC−5) = 18:52:11Z.",
+  "trip_id": "1000000000000000001",
+  "rideable_type": "electric_bike",
+  "start_time": "2026-11-09T18:52:11.272Z",
+  "end_time": "2026-11-09T19:04:06.517Z",
+  "start_station_id": "6140.05",
+  "end_station_id": null,
+  "start_lat": 40.74173969,
+  "start_lng": -73.99415556,
+  "end_lat": 40.7484,
+  "end_lng": -73.9857,
+  "member_casual": "member",
+  "duration_s": 715,
+  "ingest_date": "2026-12-21"
+}

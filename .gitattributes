@@ -1,0 +1,6 @@
+# Fins de ligne Unix pour tout ce qui s'exécute dans Linux/Docker (évite l'erreur 'bash\r').
+*.sh        text eol=lf
+Makefile    text eol=lf
+Dockerfile  text eol=lf
+*.conf      text eol=lf
+*.py        text eol=lf
