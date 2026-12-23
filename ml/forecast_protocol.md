@@ -68,7 +68,7 @@ L’unité est le nombre de trajets par station-heure. Rapporter une MAE globale
 
 Les trajets réalisés ne mesurent pas toute la demande qui n’a pas pu être satisfaite faute de vélos ou de places. Les trajets de plus de 24 heures sont exclus de Gold. Les données disponibles sont des archives mensuelles : ce protocole ne démontre pas une prévision en direct.
 
-La création de contrats de sortie tels que `gold.predictions` et `gold.routes` relève d’un jalon ultérieur et doit être datée dans le plan commun avec M2 et M4 ; elle n’est pas nécessaire pour valider cette contribution M3 à J1.
+La création des contrats de sortie `gold.predictions` et `gold.routes`, produits par M3 et consommés par M3/M4, est prévue au J2 dans la proposition M2 (PR #25). Leurs schémas seront coordonnés avec M2 et M4 ; ils ne sont pas nécessaires pour valider cette contribution M3 à J1.
 
 ## 7. Critères de fin pour la contribution M3 à J1
 
