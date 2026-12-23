@@ -31,9 +31,17 @@ Le [protocole M3 proposé dans la PR #17](https://github.com/khadija-ait18/bikef
 
 Avec une collecte des états chaque minute, une fiche réseau par jour et une requête de prévision par heure, le stockage brut estimé est de 1,40 Go par jour hors archives, réplication et journaux. Les écarts de publication GBFS observés sont de 60 ou 120 secondes. La cadence de collecte proposée reste à valider sur une période plus longue.
 
-Pour le rejeu, 1 922 528 trajets (90,49 %) ont deux codes associés chacun à une fiche GBFS unique via `short_name`. Les codes historiques ne correspondent pas directement à `station_id`. M1 et M2 vérifieront les noms et les coordonnées avant de retenir les stations. Si les trajets sont horodatés en heure de New York, utiliser la série météo couvrant janvier local et convertir les heures en UTC pour la jointure.
+**Correspondance entre les trajets et les stations GBFS.** Les codes historiques sont rapprochés du champ `short_name` des fiches GBFS du 21 décembre 2026. Chaque ligne du tableau utilise son propre dénominateur.
 
-**Mois pilote proposé pour J2.** M2 a mesuré 3 729 718 trajets en novembre 2026. Sur les codes distincts, 2 433 sur 2 448 correspondent à un `short_name` GBFS (99,39 %), contre 2 112 sur 2 277 (92,75 %) en janvier 2025. Cette meilleure couverture motive le choix de novembre, à confirmer avec M3. Conserver janvier comme période de comparaison. Ces pourcentages portent sur les codes, tandis que les 90,49 % ci-dessus portent sur les trajets complets de janvier.
+| Indicateur | Janvier 2025 (M1) | Novembre 2026 (M2) |
+|---|---:|---:|
+| Codes de station distincts appariés / codes distincts renseignés | 2 112 / 2 277 (92,75 %) | 2 433 / 2 448 (99,39 %) |
+| Départs et arrivées appariés / extrémités renseignées | 4 040 503 / 4 244 064 (95,20 %) | 7 424 918 / 7 445 301 (99,73 %) |
+| Trajets avec départ et arrivée appariés / ensemble des trajets | 1 922 528 / 2 124 475 (90,49 %) | 3 695 777 / 3 729 718 (99,09 %) |
+
+Un trajet dont seul le départ est identifié peut contribuer au décompte des départs. Pour simuler le déplacement complet, il faut aussi identifier la station d’arrivée. La dernière ligne mesure donc la couverture du rejeu avant les autres contrôles de qualité.
+
+**Mois pilote proposé pour J2.** La meilleure couverture des trajets en novembre 2026 motive le choix de ce mois, à confirmer avec M3. Conserver janvier 2025 comme période de comparaison. Pour janvier, M1 et M2 vérifieront les noms et les coordonnées avant de retenir les stations. Pour la jointure météo, convertir les horaires de New York en UTC en tenant compte des changements d’heure.
 
 Sources des mesures — [inventaire](sources.md), [validation M1](https://github.com/khadija-ait18/bikeflow/pull/18) et [profilage M2](https://github.com/khadija-ait18/bikeflow/pull/20).
 
@@ -69,7 +77,15 @@ Le [guide d’infrastructure](infra.md) décrit l’environnement commun. L’[a
 
 **Alignement météo.** Pour décrire une heure passée commençant à `h`, utiliser la température à `h` et les précipitations à `h + 1 h` car [Open-Meteo cumule la pluie sur l’heure précédente](https://open-meteo.com/en/docs/historical-weather-api). M1 et M2 doivent conserver la borne finale pour cette jointure. L’export initial de 744 lignes de janvier nécessite le point supplémentaire de 05 h UTC le 1er février, disponible dans le JSON étendu.
 
-**Décisions M2 à confirmer.** La PR #25 propose de remplacer le mois Bronze et la plage Gold recalculée avec `replaceWhere`, puis de maintenir Silver par `MERGE` sur `trip_id`. Aligner la PR #22 après arbitrage. Vérifier le recalcul aux frontières de mois, le seuil d’arrêt proposé au-delà de 1 % de rejets et le traitement des trajets de plus de 24 h. Confirmer avec M4 l’export Parquet et l’éventuel archivage Kafka en Bronze.
+**Écritures Delta proposées par M2.** Les PR #22 et #25 décrivent désormais la même stratégie de relance.
+
+| Couche | Partition | Règle d’écriture |
+|---|---|---|
+| Bronze et quarantaine | `_ingest_month` (mois source) | `replaceWhere` remplace uniquement le lot du mois traité. |
+| Silver · `silver.trips` | `start_date` (date UTC de départ) | Dédupliquer le lot puis appliquer `MERGE` sur `trip_id`. |
+| Gold · `gold.hourly` | `hour_date` (date UTC du créneau) | Appliquer `MERGE` sur (`station_id`, `hour_start`). Limiter la suppression des lignes obsolètes aux heures recalculées pour préserver les autres périodes. |
+
+**Points à confirmer.** Aligner les contrats de tables et la documentation Bronze sur cette proposition. Vérifier le recalcul aux frontières de mois, le seuil d’arrêt proposé au-delà de 1 % de rejets et le traitement des trajets de plus de 24 h. Confirmer avec M4 l’export Parquet et l’éventuel archivage Kafka en Bronze.
 
 ### 5.1. Traitement temps réel et règles d'alerte — M4
 
