@@ -27,7 +27,7 @@ Le [protocole M3 proposé dans la PR #17](https://github.com/khadija-ait18/bikef
 | ------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | Citi Bike GBFS                        | 2 521 stations communes, 2 334 995 octets pour les deux JSON          | Isoler 24 capacités égales à zéro avant publication                 |
 | Open-Meteo, point central de New York | 48 pas horaires de prévision et 744 pas historiques pour janvier 2025 | Un point unique ne décrit pas les variations locales                |
-| Trajets Citi Bike                     | Janvier 2025, 3 CSV, 414,21 Mo et 2 124 475 trajets distincts         | Valider les correspondances géographiques et le fuseau des horaires |
+| Trajets Citi Bike                     | Janvier 2025, 3 CSV, 414,21 Mo et 2 124 475 trajets distincts         | Valider les correspondances géographiques entre les stations       |
 
 Avec une collecte des états chaque minute, une fiche réseau par jour et une requête de prévision par heure, le stockage brut estimé est de 1,40 Go par jour hors archives, réplication et journaux. Les écarts de publication GBFS observés sont de 60 ou 120 secondes. La cadence de collecte proposée reste à valider sur une période plus longue.
 
@@ -41,9 +41,13 @@ Avec une collecte des états chaque minute, une fiche réseau par jour et une re
 
 Un trajet dont seul le départ est identifié peut contribuer au décompte des départs. Pour simuler le déplacement complet, il faut aussi identifier la station d’arrivée. La dernière ligne mesure donc la couverture du rejeu avant les autres contrôles de qualité.
 
-**Mois pilote proposé pour J2.** La meilleure couverture des trajets en novembre 2026 motive le choix de ce mois, à confirmer avec M3. Conserver janvier 2025 comme période de comparaison. Pour janvier, M1 et M2 vérifieront les noms et les coordonnées avant de retenir les stations. Pour la jointure météo, convertir les horaires de New York en UTC en tenant compte des changements d’heure.
+**Qualité des trajets de novembre 2026.** Sur 3 729 718 trajets, M2 relève 0 doublon d’identifiant, 824 rejets (0,022 %) pour une durée supérieure à 24 h et 3 728 894 lignes conformes. La station manque pour 1 856 départs (0,050 %) et 12 279 arrivées (0,329 %). Une station manquante exclut uniquement l’extrémité concernée du comptage horaire.
 
-Sources des mesures — [inventaire](sources.md), [validation M1](https://github.com/khadija-ait18/bikeflow/pull/18) et [profilage M2](https://github.com/khadija-ait18/bikeflow/pull/20).
+**Horodatage.** Les CSV de trajets utilisent l’heure locale de New York sans décalage UTC explicite. En novembre 2026, les pointes se situent à 8 h et 17 h. Les 1 137 durées initialement négatives concernent toutes l’heure répétée du 1er novembre. Après correction du changement d’heure, aucune durée ne reste négative. M2 convertit les heures en UTC une seule fois dans Silver pour permettre la jointure météo.
+
+**Mois pilote proposé pour J2.** La meilleure couverture des trajets en novembre 2026 motive le choix de ce mois, à confirmer avec M3. Conserver janvier 2025 comme période de comparaison. Pour janvier, M1 et M2 vérifieront les noms et les coordonnées avant de retenir les stations.
+
+Sources des mesures — [inventaire](sources.md), [validation M1](https://github.com/khadija-ait18/bikeflow/pull/18), [profilage M2](https://github.com/khadija-ait18/bikeflow/pull/20) et [mesures de novembre, dont le taux par trajet de 99,09 %](https://github.com/khadija-ait18/bikeflow/pull/25).
 
 ## 4. Exigences vérifiables
 
@@ -73,6 +77,8 @@ Le [guide d’infrastructure](infra.md) décrit l’environnement commun. L’[a
 | Gold | Produire une ligne par station et heure avec départs, retours, météo et décalages de 1, 24 et 168 heures. | Contrôler l’unicité et les totaux. Distinguer zéro trajet et historique indisponible. |
 | Airflow | Charger un mois, contrôler, agréger puis exporter vers M3 et M4. Le streaming reste indépendant. | Après interruption, rejouer le lot sans doublon. En cas de contrôle bloquant, conserver la dernière version Gold valide. |
 
+**Contrats publiés.** La [PR #20](https://github.com/khadija-ait18/bikeflow/pull/20) a intégré dans `main` les schémas de [`silver.trips`](https://github.com/khadija-ait18/bikeflow/blob/main/contracts/silver.trips/schema.json), avec une ligne par `trip_id`, et de [`gold.hourly`](https://github.com/khadija-ait18/bikeflow/blob/main/contracts/gold.hourly/schema.json), avec une ligne par couple (`station_id`, `hour_start`).
+
 **Clés de jointure.** Dans Silver et Gold, `station_id` désigne le code historique associé à `short_name`. Dans Kafka, il désigne l’identifiant GBFS. M2 propose une table de correspondance datée avec nom, coordonnées et capacité pour M1, M3 et M4. Signaler les codes non résolus et éviter toute association automatique par proximité.
 
 **Alignement météo.** Pour décrire une heure passée commençant à `h`, utiliser la température à `h` et les précipitations à `h + 1 h` car [Open-Meteo cumule la pluie sur l’heure précédente](https://open-meteo.com/en/docs/historical-weather-api). M1 et M2 doivent conserver la borne finale pour cette jointure. L’export initial de 744 lignes de janvier nécessite le point supplémentaire de 05 h UTC le 1er février, disponible dans le JSON étendu.
@@ -85,7 +91,7 @@ Le [guide d’infrastructure](infra.md) décrit l’environnement commun. L’[a
 | Silver · `silver.trips` | `start_date` (date UTC de départ) | Dédupliquer le lot puis appliquer `MERGE` sur `trip_id`. |
 | Gold · `gold.hourly` | `hour_date` (date UTC du créneau) | Appliquer `MERGE` sur (`station_id`, `hour_start`). Limiter la suppression des lignes obsolètes aux heures recalculées pour préserver les autres périodes. |
 
-**Points à confirmer.** Aligner les contrats de tables et la documentation Bronze sur cette proposition. Vérifier le recalcul aux frontières de mois, le seuil d’arrêt proposé au-delà de 1 % de rejets et le traitement des trajets de plus de 24 h. Confirmer avec M4 l’export Parquet et l’éventuel archivage Kafka en Bronze.
+**Points à confirmer.** Vérifier que les traitements J2 respectent les contrats publiés. Vérifier le recalcul aux frontières de mois, le seuil d’arrêt proposé au-delà de 1 % de rejets et le traitement des trajets de plus de 24 h. Confirmer avec M4 l’export Parquet et l’éventuel archivage Kafka en Bronze.
 
 ### 5.1. Traitement temps réel et règles d'alerte — M4
 
@@ -149,12 +155,12 @@ Voir les [spécifications fonctionnelles et techniques M4](specification_m4.md) 
 
 ### Sources et droits de réutilisation
 
-- **Citi Bike.** Utiliser les interfaces officielles. La [licence, section 2](https://citibikenyc.com/data-sharing-policy) limite notamment la diffusion autonome, l’extraction et les rapprochements avec l’identité des clients. Garder les trajets détaillés et les archives hors du dépôt public. Faire préciser avec l’encadrement la portée de la clause 2(e) pour l’analyse envisagée. Examiner aussi les 1 680 lignes agrégées réelles de [l’échantillon M2](https://github.com/khadija-ait18/bikeflow/pull/20) déjà publié. Si leur diffusion reste incertaine, proposer des données synthétiques pour les tests publics.
+- **Citi Bike.** Utiliser les interfaces officielles. La [licence, section 2](https://citibikenyc.com/data-sharing-policy) limite notamment la diffusion autonome, l’extraction et les rapprochements avec l’identité des clients. Les clauses 2(g) et 2(h) interdisent de suggérer une affiliation et encadrent l’usage des marques. Afficher « BikeFlow est un projet universitaire indépendant, sans affiliation avec l’exploitant » et exclure les logos et marques sans autorisation écrite. L’exploitant peut résilier la licence à tout moment selon la section 7. Garder les trajets détaillés et les archives hors du dépôt public. Faire préciser avec l’encadrement la portée de la clause 2(e) pour l’analyse envisagée. Examiner aussi les 1 680 lignes agrégées réelles de [l’échantillon M2](https://github.com/khadija-ait18/bikeflow/pull/20) déjà publié. Si leur diffusion reste incertaine, proposer des données synthétiques pour les tests publics.
 - **Open-Meteo.** Pour l’[accès gratuit non commercial](https://open-meteo.com/en/terms), rester sous 600 appels par minute, 5 000 par heure et 10 000 par jour. Mutualiser les appels entre stations et journaliser les limitations. Inclure dans les rapports et le tableau de bord un crédit adapté aux transformations réalisées, par exemple « Données météo [Open-Meteo](https://open-meteo.com/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), horaires convertis et données agrégées par BikeFlow ».
 
 ### Protection des personnes et sécurité
 
-Les CSV ne comportent pas de nom d’abonné. Les heures et positions précises peuvent néanmoins faciliter une identification indirecte. Limiter l’usage à la prévision par station et au rééquilibrage. Restreindre l’accès aux trajets détaillés, exclure les croisements nominatifs et contrôler les faibles effectifs avant toute publication.
+Les CSV ne comportent pas de nom d’abonné. Les heures et positions précises peuvent néanmoins faciliter une identification indirecte. Limiter l’usage à la prévision par station et au rééquilibrage. Pour les trajets historiques, réserver les coordonnées individuelles aux couches Bronze et Silver à accès restreint. Seuls les agrégats par station et par heure alimentent `gold.hourly` et les vues historiques du tableau de bord. Restreindre l’accès aux trajets détaillés, exclure les croisements nominatifs et contrôler les faibles effectifs avant toute publication.
 
 Au regard des [conditions rappelées par la CNDP pour la loi 09-08](https://www.cndp.ma/conditions/), faire vérifier avec l’encadrement la qualification des données, les responsabilités, la durée de conservation, les éventuelles formalités et les transferts liés à l’hébergement à l’étranger. Consigner les décisions avant diffusion. Cette analyse préliminaire reste à valider.
 
