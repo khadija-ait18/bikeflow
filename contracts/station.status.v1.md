@@ -30,7 +30,24 @@ Les 14 champs sont obligatoires. M1 convertit les indicateurs GBFS 0 et 1 en boo
 
 Conserver les états fermés pour le dashboard. Une fermeture bloque l’alerte correspondante. Une station non installée ne déclenche aucune des deux alertes.
 
-Isoler les messages incomplets ou contenant un champ obligatoire nul. Dédupliquer par `event_id`. Conserver le dernier état par couple (`source`, `station_id`) selon `event_time`. Les identifiants du fichier sont fictifs. Leur construction définitive reste à valider, notamment pour plusieurs mouvements à la même seconde.
+Isoler les messages incomplets ou contenant un champ obligatoire nul. Dédupliquer par `event_id`. Conserver le dernier état par couple (`source`, `station_id`) selon `event_time`. L’identifiant ne donne aucun ordre entre observations de même heure.
+
+## Calcul de `event_id` par M1
+
+Le consommateur lit une chaîne de 64 caractères hexadécimaux minuscules (`^[0-9a-f]{64}$`). Le producteur applique SHA-256 aux octets UTF-8 d’un tableau JSON compact, sans espaces, sans échappement ASCII des caractères Unicode, dans cet ordre précis.
+
+- Direct : `[source,station_id,event_time,bikes_available,docks_available,capacity,is_installed,is_renting,is_returning,bikes_disabled,docks_disabled]`.
+- Rejeu : `[source,station_id,event_time,ride_id,mouvement]`. Le simulateur utilise l’identifiant stable du trajet en texte et `departure` ou `arrival` en interne. Aucun champ supplémentaire ne circule dans Kafka. La ligne 6 utilise `TEST-RIDE-1` et `arrival`.
+
+Utiliser les types du contrat et une heure UTC au format `YYYY-MM-DDTHH:MM:SSZ`. Exclure `ingest_time` pour conserver le même identifiant lors d’un renvoi. En direct, deux états différents à la même seconde ont des identifiants différents. Deux observations strictement identiques à cette seconde sont considérées comme un doublon. En rejeu, deux trajets distincts restent distinguables même avec un état identique.
+
+Exemple reproductible de la ligne 1
+
+```json
+["live","TEST-A","2026-12-21T09:00:00Z",8,12,20,true,true,true,0,0]
+```
+
+Résultat attendu : `d3d37b5aa9df2c5149df1ed90ba556b155f7518cbc9fffca11efb92d66243d44`. Pour la ligne 7, la capacité de 20 a été supprimée après calcul pour tester le rejet du message incomplet.
 
 ## Test local sans Kafka
 

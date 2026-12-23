@@ -1,0 +1,15 @@
+{
+  "event_id": "b571371e8f296aed2f3c1e8c4950b1f272339befcebd44378f458f994732056d",
+  "station_id": "TEST-C",
+  "event_time": "2026-12-21T09:08:00Z",
+  "ingest_time": "2026-12-21T09:08:00Z",
+  "bikes_available": 3,
+  "docks_available": 17,
+  "source": "live",
+  "schema_version": 1,
+  "is_installed": true,
+  "is_renting": true,
+  "is_returning": true,
+  "bikes_disabled": 0,
+  "docks_disabled": 0
+}

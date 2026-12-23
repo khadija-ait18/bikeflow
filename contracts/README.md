@@ -11,7 +11,7 @@ relue par le propriétaire **et** par les consommateurs.
 
 | Contrat              | Type                 | Propriétaire (producteur) | Consommateurs     | Statut   |
 |----------------------|----------------------|---------------------------|-------------------|----------|
-| `station.status.v1`  | topic Kafka          | M1                        | M4, M2 (Bronze)   | à écrire |
+| `station.status.v1`  | topic Kafka          | M1                        | M4, M2 (Bronze)   | [proposé](station.status.v1/README.md) |
 | `silver.trips`       | table Delta (Silver) | M2                        | M2 (Gold), M3     | [Publié (PR #20 fusionnée)](silver.trips/README.md) |
 | `gold.hourly`        | table Delta (Gold)   | M2                        | M3, M4            | [Publié (PR #20 fusionnée)](gold.hourly/README.md) |
 | `gold.predictions`   | table Delta (Gold)   | M3                        | M3 (tournées), M4 | à écrire |
