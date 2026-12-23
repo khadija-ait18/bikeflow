@@ -76,7 +76,7 @@ Les alertes persistantes sont actualisées sans création systématique d'une no
 - Écritures idempotentes dans MongoDB et checkpoints persistants pour la reprise après interruption.
 - Séparation des états et des alertes du direct et de la simulation.
 
-Trois collections MongoDB principales sont proposées : `station_states` pour les derniers états, `alerts` pour le suivi des alertes et `rejected_events` pour les données invalides.
+Trois collections MongoDB principales sont proposées : `station_state` pour les derniers états, `alerts` pour le suivi des alertes et `rejected_events` pour les données invalides.
 
 ### 5.3. Réactivité et dimensionnement — M4
 
