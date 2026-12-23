@@ -13,13 +13,14 @@ Quelles stations risquent de manquer de vélos ou de places à H+1 ? Une tourné
 
 Comparer les erreurs absolues moyennes des prévisions de départs et de retours à une référence simple sur une période ultérieure à l’entraînement. Comparer ensuite les scénarios avec et sans tournée sur les mêmes stocks et demandes. Mesurer les ruptures, les demandes simulées non servies et les kilomètres. Les trajets réalisés ne révèlent pas toute la demande non satisfaite.
 
-**Horizon proposé par M3 et M2.** À 10 h, prévoir les départs et retours de 10 h inclus à 11 h exclu, soit `[t, t + 1 h[`. La [problématique J0](problem_statement.md) place le début à 11 h. M3 confirmera la convention avec M2 et alignera les documents avant l’évaluation.
+**Horizon retenu.** À l’heure de décision `t`, prévoir pour chaque station les départs et les retours sur `[t, t + 1 h[`. À 10 h, on prévoit donc les mouvements de 10 h inclus à 11 h exclu. Un départ à 11 h appartient au créneau suivant.
 
-Le [protocole M3 proposé dans la PR #17](https://github.com/khadija-ait18/bikeflow/pull/17) prévoit les contrôles suivants.
+Le [protocole M3 de la PR #17](https://github.com/khadija-ait18/bikeflow/pull/17) définit l’évaluation historique prévue au J2.
 
-- Calculer la référence par station sur les créneaux passés de même jour de semaine et de même heure locale. Si l’historique est insuffisant, utiliser la moyenne passée de ce créneau sur le réseau.
-- Séparer chronologiquement entraînement, validation et test. Fixer les dates de coupure et comparer les modèles sur les mêmes stations et heures. Rapporter séparément la MAE des départs et celle des retours.
-- Utiliser uniquement les informations disponibles à la décision. Si aucune prévision météo archivée ne couvre la cible à cet instant, exclure cette variable du test. Évaluer d’abord sur historique ou en rejeu, car les archives mensuelles arrivent après la période observée.
+- **Données disponibles.** Les valeurs de `departures` et `arrivals` du créneau à prévoir sont les cibles. Utiliser la station, le calendrier local et les observations décalées de 1, 24 ou 168 heures. Exclure la météo observée pendant le créneau et toute information future. Écarter les lignes où une valeur décalée requise manque, sans la remplacer par zéro.
+- **Découpage proposé pour novembre 2026.** Entraîner du 1er au 20, valider du 21 au 25 et tester du 26 au 30 inclus, sans mélange aléatoire. Appliquer les coupures à `hour_start` en UTC. Vérifier au J2 que les bornes couvrent les 721 heures du mois local de New York, y compris les dernières heures qui tombent le 1er décembre en UTC.
+- **Prévision de référence.** Utiliser uniquement les données d’entraînement. Pour chaque cible, calculer la moyenne par station, jour de semaine et heure locale. Avec moins de trois observations, utiliser la moyenne du même créneau sur le réseau. Si ce groupe compte aussi moins de trois observations, utiliser la moyenne globale de la cible.
+- **Comparaison.** Évaluer la référence et les modèles sur les mêmes lignes de test. Rapporter séparément l’erreur absolue moyenne (MAE) des départs et des retours en trajets par station et par heure. Les archives mensuelles permettent une évaluation rétrospective. La prévision en direct reste à tester.
 
 ## 3. Sources et dimensionnement — M1
 
@@ -45,7 +46,7 @@ Un trajet dont seul le départ est identifié peut contribuer au décompte des d
 
 **Horodatage.** Les CSV de trajets utilisent l’heure locale de New York sans décalage UTC explicite. En novembre 2026, les pointes se situent à 8 h et 17 h. Les 1 137 durées initialement négatives concernent toutes l’heure répétée du 1er novembre. Après correction du changement d’heure, aucune durée ne reste négative. M2 convertit les heures en UTC une seule fois dans Silver pour permettre la jointure météo.
 
-**Mois pilote proposé pour J2.** La meilleure couverture des trajets en novembre 2026 motive le choix de ce mois, à confirmer avec M3. Conserver janvier 2025 comme période de comparaison. Pour janvier, M1 et M2 vérifieront les noms et les coordonnées avant de retenir les stations.
+**Mois de référence retenu pour J2.** En novembre 2026, les deux stations sont identifiées pour 99,09 % des trajets, contre 90,49 % en janvier 2025. Le dimensionnement de `gold.hourly` pour novembre repose sur 2 443 stations et 721 heures, soit environ 1,76 million de lignes avant filtrage. Janvier 2025 reste la période de comparaison. Pour janvier, M1 et M2 vérifieront les noms et les coordonnées avant de retenir les stations.
 
 Sources des mesures — [inventaire](sources.md), [validation M1](https://github.com/khadija-ait18/bikeflow/pull/18), [profilage M2](https://github.com/khadija-ait18/bikeflow/pull/20) et [mesures de novembre, dont le taux par trajet de 99,09 %](https://github.com/khadija-ait18/bikeflow/pull/25).
 
@@ -66,9 +67,11 @@ Sources des mesures — [inventaire](sources.md), [validation M1](https://github
 
 Le producteur Python envoie les états à Kafka selon le [contrat station.status.v1](../contracts/station.status.v1.md). Spark Structured Streaming alimente les états et alertes MongoDB. Le flux historique passe par Delta Lake Bronze, Silver et Gold pour les agrégats horaires, les prévisions et les tournées. Airflow orchestre les traitements planifiés. Le tableau de bord réunit les résultats.
 
+**Contrat Kafka publié.** La [PR #13](https://github.com/khadija-ait18/bikeflow/pull/13) a intégré le [JSON Schema de `station.status.v1`](https://github.com/khadija-ait18/bikeflow/blob/main/contracts/station.status.v1/schema.json) dans `main`. La clé Kafka est le `station_id` GBFS en texte UTF-8. Le schéma impose les 14 champs et vérifie le format de `event_id`. Le producteur calcule cet identifiant par SHA-256 sans inclure `ingest_time`, afin de conserver le même identifiant lors d’un renvoi. Les 33 tests locaux du contrat ont réussi. Le test de bout en bout avec Kafka reste à réaliser.
+
 ### Traitement mensuel et interfaces — M2
 
-Le [guide d’infrastructure](infra.md) décrit l’environnement commun. L’[architecture proposée dans la PR #22](https://github.com/khadija-ait18/bikeflow/pull/22) et la [spécification M2 de la PR #25](https://github.com/khadija-ait18/bikeflow/pull/25) précisent les traitements à réaliser.
+Le [guide d’infrastructure](infra.md) décrit l’environnement commun. La [spécification M2](https://github.com/khadija-ait18/bikeflow/blob/main/docs/specification_m2.md), intégrée à `main` par la [PR #25](https://github.com/khadija-ait18/bikeflow/pull/25), précise les traitements à réaliser. La [PR #22](https://github.com/khadija-ait18/bikeflow/pull/22) présente l’architecture cible.
 
 | Étape | Traitement proposé | Contrôle de réception |
 |---|---|---|
@@ -147,7 +150,7 @@ Le rafraîchissement automatique est initialement fixé à 15 secondes. En direc
 
 En simulation, la fraîcheur est évaluée relativement à l'horloge du rejeu.
 
-L'affichage géographique et l'intégration des résultats de M3 nécessitent des interfaces communes pour les identifiants, les coordonnées des stations, les prévisions et les tournées.
+L'affichage géographique et l'intégration des résultats de M3 nécessitent des interfaces communes pour les identifiants, les coordonnées des stations, les prévisions et les tournées. M3 prévoit de définir les contrats de sortie `gold.predictions` et `gold.routes` au J2 avec M2 et M4.
 
 Voir les [spécifications fonctionnelles et techniques M4](specification_m4.md) pour les détails et les scénarios de validation.
 
@@ -177,9 +180,9 @@ Pour la contribution M1, Khaoula a utilisé Codex pour préparer du code Python,
 
 ## 7. Validation du jalon
 
-- [x] M1 a mesuré les volumes et documenté les conditions d’accès dans la PR #18.
+- [x] M1 a documenté la validation des sources (PR #18) et publié le contrat Kafka avec ses tests (PR #13).
 - [ ] M2 valide le schéma d’architecture et les interfaces.
-- [ ] M3 valide les cibles et le protocole d’évaluation.
+- [ ] L’équipe valide l’intégration du protocole M3 de la PR #17 et précise les bornes UTC du découpage.
 - [x] M4 a défini les règles d'alerte, les exigences de fiabilité, les besoins du tableau de bord et les critères de réception. Les paramètres proposés et les interfaces restent soumis à la validation collective.
 - [ ] L’équipe approuve cette version et documente les points ouverts.
 - [ ] Après intégration, publier le tag J1 et transmettre le rapport de suivi.
