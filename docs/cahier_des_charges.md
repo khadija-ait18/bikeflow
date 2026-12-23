@@ -13,7 +13,13 @@ Quelles stations risquent de manquer de vélos ou de places à H+1 ? Une tourné
 
 Comparer les erreurs absolues moyennes des prévisions de départs et de retours à une référence simple sur une période ultérieure à l’entraînement. Comparer ensuite les scénarios avec et sans tournée sur les mêmes stocks et demandes. Mesurer les ruptures, les demandes simulées non servies et les kilomètres. Les trajets réalisés ne révèlent pas toute la demande non satisfaite.
 
-Voir la [problématique de M3](problem_statement.md). M3 et M2 doivent confirmer les bornes de l’heure cible, le découpage temporel et les variables disponibles à la décision.
+**Horizon proposé par M3 et M2.** À 10 h, prévoir les départs et retours de 10 h inclus à 11 h exclu, soit `[t, t + 1 h[`. La [problématique J0](problem_statement.md) place le début à 11 h. M3 confirmera la convention avec M2 et alignera les documents avant l’évaluation.
+
+Le [protocole M3 proposé dans la PR #17](https://github.com/khadija-ait18/bikeflow/pull/17) prévoit les contrôles suivants.
+
+- Calculer la référence par station sur les créneaux passés de même jour de semaine et de même heure locale. Si l’historique est insuffisant, utiliser la moyenne passée de ce créneau sur le réseau.
+- Séparer chronologiquement entraînement, validation et test. Fixer les dates de coupure et comparer les modèles sur les mêmes stations et heures. Rapporter séparément la MAE des départs et celle des retours.
+- Utiliser uniquement les informations disponibles à la décision. Si aucune prévision météo archivée ne couvre la cible à cet instant, exclure cette variable du test. Évaluer d’abord sur historique ou en rejeu, car les archives mensuelles arrivent après la période observée.
 
 ## 3. Sources et dimensionnement — M1
 
@@ -27,7 +33,9 @@ Avec une collecte des états chaque minute, une fiche réseau par jour et une re
 
 Pour le rejeu, 1 922 528 trajets (90,49 %) ont deux codes associés chacun à une fiche GBFS unique via `short_name`. Les codes historiques ne correspondent pas directement à `station_id`. M1 et M2 vérifieront les noms et les coordonnées avant de retenir les stations. Si les trajets sont horodatés en heure de New York, utiliser la série météo couvrant janvier local et convertir les heures en UTC pour la jointure.
 
-Voir l’[inventaire](sources.md) et le [rapport de validation proposé dans la PR #18](https://github.com/khadija-ait18/bikeflow/pull/18) pour les mesures et leurs limites.
+**Mois pilote proposé pour J2.** M2 a mesuré 3 729 718 trajets en novembre 2026. Sur les codes distincts, 2 433 sur 2 448 correspondent à un `short_name` GBFS (99,39 %), contre 2 112 sur 2 277 (92,75 %) en janvier 2025. Cette meilleure couverture motive le choix de novembre, à confirmer avec M3. Conserver janvier comme période de comparaison. Ces pourcentages portent sur les codes, tandis que les 90,49 % ci-dessus portent sur les trajets complets de janvier.
+
+Sources des mesures — [inventaire](sources.md), [validation M1](https://github.com/khadija-ait18/bikeflow/pull/18) et [profilage M2](https://github.com/khadija-ait18/bikeflow/pull/20).
 
 ## 4. Exigences vérifiables
 
@@ -46,7 +54,22 @@ Voir l’[inventaire](sources.md) et le [rapport de validation proposé dans la 
 
 Le producteur Python envoie les états à Kafka selon le [contrat station.status.v1](../contracts/station.status.v1.md). Spark Structured Streaming alimente les états et alertes MongoDB. Le flux historique passe par Delta Lake Bronze, Silver et Gold pour les agrégats horaires, les prévisions et les tournées. Airflow orchestre les traitements planifiés. Le tableau de bord réunit les résultats.
 
-M2 complétera le [guide d'infrastructure](infra.md) par les choix de partitionnement et de reprise.
+### Traitement mensuel et interfaces — M2
+
+Le [guide d’infrastructure](infra.md) décrit l’environnement commun. L’[architecture proposée dans la PR #22](https://github.com/khadija-ait18/bikeflow/pull/22) et la [spécification M2 de la PR #25](https://github.com/khadija-ait18/bikeflow/pull/25) précisent les traitements à réaliser.
+
+| Étape | Traitement proposé | Contrôle de réception |
+|---|---|---|
+| Bronze | Archiver les 13 colonnes en texte avec le mois source, le fichier, la date de chargement et le manifeste. Conserver la météo et les fiches GBFS datées. | Vérifier le volume du lot et préserver les codes comme `6131.10`. |
+| Silver | Convertir les heures de New York en UTC, dédupliquer par `trip_id` et isoler les rejets avec leurs motifs. | Retrouver le total Bronze en additionnant lignes conformes du lot, rejets et doublons écartés. Tester les heures répétées au changement d’heure. |
+| Gold | Produire une ligne par station et heure avec départs, retours, météo et décalages de 1, 24 et 168 heures. | Contrôler l’unicité et les totaux. Distinguer zéro trajet et historique indisponible. |
+| Airflow | Charger un mois, contrôler, agréger puis exporter vers M3 et M4. Le streaming reste indépendant. | Après interruption, rejouer le lot sans doublon. En cas de contrôle bloquant, conserver la dernière version Gold valide. |
+
+**Clés de jointure.** Dans Silver et Gold, `station_id` désigne le code historique associé à `short_name`. Dans Kafka, il désigne l’identifiant GBFS. M2 propose une table de correspondance datée avec nom, coordonnées et capacité pour M1, M3 et M4. Signaler les codes non résolus et éviter toute association automatique par proximité.
+
+**Alignement météo.** Pour décrire une heure passée commençant à `h`, utiliser la température à `h` et les précipitations à `h + 1 h` car [Open-Meteo cumule la pluie sur l’heure précédente](https://open-meteo.com/en/docs/historical-weather-api). M1 et M2 doivent conserver la borne finale pour cette jointure. L’export initial de 744 lignes de janvier nécessite le point supplémentaire de 05 h UTC le 1er février, disponible dans le JSON étendu.
+
+**Décisions M2 à confirmer.** La PR #25 propose de remplacer le mois Bronze et la plage Gold recalculée avec `replaceWhere`, puis de maintenir Silver par `MERGE` sur `trip_id`. Aligner la PR #22 après arbitrage. Vérifier le recalcul aux frontières de mois, le seuil d’arrêt proposé au-delà de 1 % de rejets et le traitement des trajets de plus de 24 h. Confirmer avec M4 l’export Parquet et l’éventuel archivage Kafka en Bronze.
 
 ### 5.1. Traitement temps réel et règles d'alerte — M4
 
@@ -108,14 +131,27 @@ Voir les [spécifications fonctionnelles et techniques M4](specification_m4.md) 
 
 ## 6. Conditions d’utilisation et risques — M1 et équipe
 
-- [Citi Bike](https://citibikenyc.com/data-sharing-policy) encadre la redistribution des données. Conserver les archives et réponses brutes hors du dépôt public. Partager les scripts, les mesures agrégées et les liens de téléchargement.
-- [Open-Meteo](https://open-meteo.com/en/terms) réserve l’accès gratuit aux usages non commerciaux sous quotas. Créditer Open-Meteo et conserver la provenance des données. Mutualiser les requêtes entre stations.
-- Limiter les données aux besoins du projet. Éviter toute tentative d’identification des usagers. Vérifier avec l’équipe les obligations applicables, notamment au regard de la loi 09-08, avant diffusion.
+### Sources et droits de réutilisation
+
+- **Citi Bike.** Utiliser les interfaces officielles. La [licence, section 2](https://citibikenyc.com/data-sharing-policy) limite notamment la diffusion autonome, l’extraction et les rapprochements avec l’identité des clients. Garder les trajets détaillés et les archives hors du dépôt public. Faire préciser avec l’encadrement la portée de la clause 2(e) pour l’analyse envisagée. Examiner aussi les 1 680 lignes agrégées réelles de [l’échantillon M2](https://github.com/khadija-ait18/bikeflow/pull/20) déjà publié. Si leur diffusion reste incertaine, proposer des données synthétiques pour les tests publics.
+- **Open-Meteo.** Pour l’[accès gratuit non commercial](https://open-meteo.com/en/terms), rester sous 600 appels par minute, 5 000 par heure et 10 000 par jour. Mutualiser les appels entre stations et journaliser les limitations. Inclure dans les rapports et le tableau de bord un crédit adapté aux transformations réalisées, par exemple « Données météo [Open-Meteo](https://open-meteo.com/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), horaires convertis et données agrégées par BikeFlow ».
+
+### Protection des personnes et sécurité
+
+Les CSV ne comportent pas de nom d’abonné. Les heures et positions précises peuvent néanmoins faciliter une identification indirecte. Limiter l’usage à la prévision par station et au rééquilibrage. Restreindre l’accès aux trajets détaillés, exclure les croisements nominatifs et contrôler les faibles effectifs avant toute publication.
+
+Au regard des [conditions rappelées par la CNDP pour la loi 09-08](https://www.cndp.ma/conditions/), faire vérifier avec l’encadrement la qualification des données, les responsabilités, la durée de conservation, les éventuelles formalités et les transferts liés à l’hébergement à l’étranger. Consigner les décisions avant diffusion. Cette analyse préliminaire reste à valider.
+
+### Fiabilité opérationnelle
 - Prévenir les erreurs temporelles en conservant l’heure UTC et la date de collecte. Pour une simulation de prévision, exclure toute météo future inconnue à la décision.
 - Prévenir les fausses alertes en respectant les restrictions opérationnelles des stations et en isolant les observations invalides.
 - Signaler explicitement les données obsolètes afin d'éviter des décisions de rééquilibrage fondées sur un état ancien.
 - Limiter les effets des doublons, des événements tardifs et des interruptions du pipeline par des écritures idempotentes, des contrôles temporels et des checkpoints persistants.
 - Ne pas versionner les secrets de connexion ni les flux bruts dans GitHub. Distinguer clairement les observations réelles, les données simulées et les résultats de prévision.
+
+### Déclaration d’usage de l’IA
+
+Pour la contribution M1, Khaoula a utilisé Codex pour préparer du code Python, des tests, les contrats et la documentation, ainsi que pour relire les interfaces et effectuer des opérations Git. Les mesures proviennent des exécutions sur les sources indiquées. Chaque membre complétera la déclaration du rapport avec ses usages et devra pouvoir expliquer ses choix et son code.
 
 ## 7. Validation du jalon
 
