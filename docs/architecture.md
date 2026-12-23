@@ -9,9 +9,9 @@ Bronze/Silver/Gold, les DAG métier et le dashboard restent à écrire.
 Certaines informations viennent de travaux non encore fusionnés dans `main`. Elles sont signalées
 par leur PR : [#13](https://github.com/khadija-ait18/bikeflow/pull/13) (`event_id`, M1),
 [#15](https://github.com/khadija-ait18/bikeflow/pull/15) (prototype streaming, M4),
-[#17](https://github.com/khadija-ait18/bikeflow/pull/17) (protocole de prévision, M3),
-[#20](https://github.com/khadija-ait18/bikeflow/pull/20) (profilage, correspondance des stations,
-contrats Silver/Gold, M2). Les liens vers les fichiers de la PR #20 fonctionneront après sa fusion.
+[#17](https://github.com/khadija-ait18/bikeflow/pull/17) (protocole de prévision, M3).
+Le profilage, la correspondance des stations et les contrats Silver/Gold (M2) sont dans `main`
+depuis la fusion de la [PR #20](https://github.com/khadija-ait18/bikeflow/pull/20).
 
 ## 1. Vue d'ensemble
 
@@ -175,7 +175,7 @@ et repris depuis son checkpoint. **Airflow ne le relance pas.**
 | Contrat | Producteur | Statut |
 |---|---|---|
 | [`station.status.v1`](../contracts/station.status.v1.md) | M1 | écrit ; calcul de `event_id` précisé dans la PR #13 |
-| `silver.trips`, `gold.hourly` | M2 | proposés, PR #20 |
+| [`silver.trips`](../contracts/silver.trips/README.md), [`gold.hourly`](../contracts/gold.hourly/README.md) | M2 | publiés (PR #20 fusionnée) |
 | `gold.predictions`, `gold.routes` | M3 | à écrire |
 | `station_state`, `alerts` | M4 | à écrire |
 | Correspondance des stations | M2 | documentée dans [`station_mapping.md`](station_mapping.md) (PR #20), sans contrat dans `contracts/` |
@@ -251,7 +251,8 @@ même job, ce qui permet de tester le streaming sans dépendre de l'API.
 
 ### Watermark et fenêtres
 
-- **Watermark proposé : 5 minutes** sur `event_time`, à confirmer. Les publications GBFS observées
+- **Watermark initial : 10 minutes** sur `event_time`, valeur retenue par M4 (PR #19), à confirmer
+  par la mesure. Les publications GBFS observées
   sont espacées de 60 s (cinq cas) ou 120 s (trois cas), mais cela ne mesure pas le retard des
   événements dans Spark. M1 et M4 doivent le mesurer avant de figer la valeur.
 - Il sert à **borner la mémoire de la déduplication** par `event_id` : sans lui, Spark garderait
@@ -373,7 +374,7 @@ une prévision disponible à l'heure de décision.
 | **Lecture de Gold par le dashboard** | Lire Delta via Spark ajoute une session de 2 Go. Un export Parquet ou MongoDB l'éviterait. | M2, M4 |
 | **Mois de référence** | M1 a mesuré janvier 2025, M2 novembre 2026. Rejeu et Gold doivent porter sur le même mois pour être comparables. | M1, M2, M3 |
 | **Kafka vers Bronze** | `contracts/README.md` déclare Bronze consommateur de `station.status.v1`. Ce flux n'est pas dans le schéma : à confirmer ou à retirer. | M2 |
-| **Retard toléré et seuil préventif** | Le watermark de 5 min et le seuil de 20 % (PR #15) sont des propositions non validées. | M4, M1 |
+| **Retard toléré et seuil préventif** | Le watermark de 10 min et le seuil de 20 % (PR #19) sont des valeurs initiales de M4, à valider expérimentalement. | M4, M1 |
 
 ## 6. Comment lire ce dépôt
 
@@ -391,4 +392,4 @@ Commencer par le [`README`](../README.md) pour lancer l'environnement, puis
 l'exploration, [`data/`](../data/README.md) pour les données locales non versionnées, et
 [`docs/`](README.md) pour la documentation : [infrastructure](infra.md), [sources](sources.md),
 [validation des sources](data_validation.md), [profilage des trajets](profilage_trips.md) et
-[correspondance des stations](station_mapping.md) (ces deux derniers dans la PR #20).
+[correspondance des stations](station_mapping.md) (ces deux derniers issus de la PR #20, fusionnée).
