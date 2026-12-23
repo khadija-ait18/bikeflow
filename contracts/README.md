@@ -12,8 +12,8 @@ relue par le propriétaire **et** par les consommateurs.
 | Contrat              | Type                 | Propriétaire (producteur) | Consommateurs     | Statut   |
 |----------------------|----------------------|---------------------------|-------------------|----------|
 | `station.status.v1`  | topic Kafka          | M1                        | M4, M2 (Bronze)   | à écrire |
-| `silver.trips`       | table Delta (Silver) | M2                        | M2 (Gold), M3     | à écrire |
-| `gold.hourly`        | table Delta (Gold)   | M2                        | M3, M4            | à écrire |
+| `silver.trips`       | table Delta (Silver) | M2                        | M2 (Gold), M3     | [proposé](silver.trips/README.md) |
+| `gold.hourly`        | table Delta (Gold)   | M2                        | M3, M4            | [proposé](gold.hourly/README.md) |
 | `gold.predictions`   | table Delta (Gold)   | M3                        | M3 (tournées), M4 | à écrire |
 | `gold.routes`        | table Delta (Gold)   | M3                        | M4                | à écrire |
 | `station_state`      | collection MongoDB   | M4                        | M4 (dashboard)    | à écrire |
@@ -45,3 +45,5 @@ Règles :
 - Les fichiers fictifs ne contiennent **aucune donnée réelle** ni donnée personnelle (loi 09-08).
 - Les tests (`tests/`) valideront `valid.json` (accepté) et `invalid.json` (rejeté) contre le
   schéma, avec `jsonschema` (déjà dans `requirements.txt`).
+
+Échantillons réels agrégés pour démarrer sans le lakehouse (M3) : [`samples/`](samples/README.md).

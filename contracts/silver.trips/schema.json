@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/khadija-ait18/bikeflow/contracts/silver.trips/schema.json",
+  "title": "silver.trips",
+  "description": "Un trajet Citi Bike nettoyé et typé (table Delta Silver). Une ligne JSON = une ligne de la table. Horodatages en UTC. Propriétaire : M2.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "trip_id", "rideable_type", "start_time", "end_time",
+    "start_station_id", "end_station_id",
+    "start_lat", "start_lng", "end_lat", "end_lng",
+    "member_casual", "duration_s", "ingest_date"
+  ],
+  "properties": {
+    "$comment": {"type": "string", "description": "Réservé aux exemples (explication), absent de la table."},
+    "trip_id": {
+      "description": "Clé unique. = ride_id du CSV, conservé en texte (13 à 19 chiffres depuis 2025, 16 hexadécimaux avant).",
+      "type": "string", "pattern": "^[0-9A-Fa-f]{8,32}$"
+    },
+    "rideable_type": {
+      "type": "string", "enum": ["classic_bike", "electric_bike", "docked_bike"],
+      "description": "docked_bike n'existe que dans les fichiers anciens (≤ 2023)."
+    },
+    "start_time": {"$ref": "#/$defs/utc_timestamp", "description": "Départ, UTC (converti depuis l'heure locale America/New_York)."},
+    "end_time": {"$ref": "#/$defs/utc_timestamp", "description": "Arrivée, UTC. Règle hors schéma : end_time ≥ start_time."},
+    "start_station_id": {"$ref": "#/$defs/station_id", "description": "Null si trajet sans station de départ (vélo électrique hors station)."},
+    "end_station_id": {"$ref": "#/$defs/station_id", "description": "Null si arrivée hors station, vélo perdu ou non rendu."},
+    "start_lat": {"$ref": "#/$defs/lat"},
+    "start_lng": {"$ref": "#/$defs/lng"},
+    "end_lat": {"$ref": "#/$defs/lat"},
+    "end_lng": {"$ref": "#/$defs/lng"},
+    "member_casual": {"type": "string", "enum": ["member", "casual"]},
+    "duration_s": {
+      "description": "end_time − start_time en secondes (arrondi). Lignes hors [0, 86400] rejetées en quarantaine.",
+      "type": "integer", "minimum": 0, "maximum": 86400
+    },
+    "ingest_date": {
+      "description": "Date (UTC) du chargement Silver qui a écrit la ligne.",
+      "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    }
+  },
+  "$defs": {
+    "utc_timestamp": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z$"
+    },
+    "station_id": {
+      "description": "Identifiant normalisé = short_name GBFS (texte, sans espaces de bord) : « 6140.05 », « 6131.1 », « 5303.06_ », « JC013 », « HB101 », « SYS016 ». Jamais converti en nombre.",
+      "type": ["string", "null"], "minLength": 1, "maxLength": 32, "pattern": "^\\S(.*\\S)?$"
+    },
+    "lat": {"type": ["number", "null"], "minimum": 40.4, "maximum": 41.1},
+    "lng": {"type": ["number", "null"], "minimum": -74.4, "maximum": -73.6}
+  }
+}

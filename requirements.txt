@@ -16,6 +16,9 @@ pymongo==4.10.1
 numpy==1.26.4
 pandas==2.2.3
 pyarrow==17.0.0
+# setuptools : fournit le module distutils retiré de Python 3.12, encore importé par
+# PySpark 3.5 dans DataFrame.toPandas() (sinon ModuleNotFoundError: distutils).
+setuptools==75.6.0
 scikit-learn==1.5.2
 streamlit==1.45.1
 requests==2.32.3

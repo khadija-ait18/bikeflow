@@ -82,6 +82,14 @@ Le premier `make up-spark` construit l'image (≈ 2 min). Après une modificatio
 
 Le détail des bibliothèques Python est dans `requirements.txt`.
 
+## Source des données
+
+Données Citi Bike (Lyft Bikes and Scooters, LLC), utilisées selon le
+[Citi Bike Data License Agreement](https://citibikenyc.com/data-sharing-policy). Les données brutes ne sont pas versionnées
+(`scripts/download_trips.py` les télécharge). Seuls de petits agrégats de test figurent dans
+`contracts/samples/`. Projet académique non commercial, sans affiliation avec Lyft, Citigroup
+ou Citi Bike, et non approuvé par eux.
+
 ## Conventions Git
 
 - **Une branche par issue** : `m<n>/<numéro>-<description-courte>` (ex. `m2/2-squelette-depot`).

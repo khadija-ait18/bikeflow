@@ -13,6 +13,7 @@ data/*
 *.zip
 # petits fichiers fictifs autorisés pour les contrats et les tests
 !contracts/**/*.csv
+!contracts/samples/*.parquet
 !tests/fixtures/**/*.csv
 
 # --- Delta Lake / Spark ---------------------------------------------------
