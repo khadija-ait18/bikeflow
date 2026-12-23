@@ -59,7 +59,7 @@ Kafka → parsing et validation Spark → séparation des sources → contrôle 
 
 | Collection principale | Contenu / clé |
 |---|---|
-| `station_states` | Dernière observation, ratios, état opérationnel ; index unique `(source, station_id)` |
+| `station_state` | Dernière observation, ratios, état opérationnel ; index unique `(source, station_id)` |
 | `alerts` | Famille, gravité, statut, ouverture, actualisation, résolution et motif ; identifiant déterministe d'épisode basé sur l'événement d'ouverture et la famille ; unicité d'un épisode actif par source/station/famille |
 | `rejected_events` | Motif, date, message ou extrait utile ; clé Kafka déterministe topic/partition/offset pour les rejets Kafka |
 
