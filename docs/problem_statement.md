@@ -28,7 +28,7 @@ Pour chaque station et chaque heure cible, prédire deux comptes non négatifs :
 - **Départs :** nombre de trajets dont le départ a lieu à cette station pendant l’heure cible.
 - **Retours :** nombre de trajets dont l’arrivée a lieu à cette station pendant l’heure cible.
 
-L’horizon est **H+1** : à l’heure de décision *t*, la cible est l’intervalle d’une heure qui commence à *t+1*. La convention exacte des bornes horaires et du fuseau sera fixée avec M2 lors de la préparation des données. Le contrat d’état station, décrit dans [le contrat station.status.v1](../contracts/station.status.v1.md), distingue l’heure d’observation de l’heure d’ingestion et sépare les sources live et replay.
+L’horizon retenu est **H+1** : à l’heure de décision *t*, la cible couvre l’intervalle `[t, t + 1 h[`. Ainsi, à 10 h, elle couvre 10 h inclus à 11 h exclu. Les horodatages du contrat Gold sont en UTC ; `hour_local` fournit l’heure locale de New York. La convention exacte des bornes horaires et du fuseau sera fixée avec M2 lors de la préparation des données. Le contrat d’état station, décrit dans [le contrat station.status.v1](../contracts/station.status.v1.md), distingue l’heure d’observation de l’heure d’ingestion et sépare les sources live et replay.
 
 ## 4. Comparaison des modèles
 
@@ -79,7 +79,7 @@ Présenter pour chaque scénario les métriques de service, le nombre de vélos 
 
 Les points suivants restent à fixer avec l’équipe et les jalons d’ingestion et d’optimisation :
 
-- le mois de données historiques, le périmètre de stations et la règle d’inclusion des trajets incomplets ;
+- le périmètre de stations et la règle d’inclusion des trajets incomplets ; le mois de référence pour J2 est novembre 2026 ;
 - le fuseau et les bornes exactes de chaque heure cible ;
 - la méthode de reconstruction des stocks, le stock initial et les capacités historiques ;
 - la disponibilité de prévisions météo historiques au moment de décision ;
