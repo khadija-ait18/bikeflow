@@ -7,7 +7,7 @@ Statut : proposition pour validation collective.
 
 Transformer les archives mensuelles de trajets Citi Bike en tables fiables et rejouables : données brutes (Bronze), trajets nettoyés (Silver), agrégats horaires par station avec météo (Gold). M2 fournit ces tables à M3 (prévision H+1) et à M4 (tableau de bord), les orchestre avec Airflow et maintient l'environnement Docker commun. Le flux temps réel relève de M1 et M4 ; les tables `gold.predictions` et `gold.routes` sont hébergées dans le lakehouse mais produites par M3.
 
-**État au 22/12/2026.** Existent : l'environnement Docker, les scripts de téléchargement, le profilage de novembre 2026, les contrats, les fonctions de transformation et un test Delta. Restent à écrire (à partir du J2) : les jobs Bronze, Silver et Gold, la jointure météo, les exports et les DAG métier. Le profilage, les contrats et le code M2 cités ici sont dans la [PR #20](https://github.com/khadija-ait18/bikeflow/pull/20), l'architecture dans la [PR #22](https://github.com/khadija-ait18/bikeflow/pull/22) ; les liens vers leurs fichiers fonctionneront après fusion.
+**État au 22/12/2026.** Existent : l'environnement Docker, les scripts de téléchargement, le profilage de novembre 2026, les contrats, les fonctions de transformation et un test Delta. Restent à écrire (à partir du J2) : les jobs Bronze, Silver et Gold, la jointure météo, les exports et les DAG métier. Le profilage, les contrats et le code M2 cités ici ont été fusionnés dans `main` par la [PR #20](https://github.com/khadija-ait18/bikeflow/pull/20) : les liens vers leurs fichiers sont actifs. Seule l'architecture, dans la [PR #22](https://github.com/khadija-ait18/bikeflow/pull/22), reste en attente de fusion.
 
 Dans ce document, **mesuré** renvoie à un résultat obtenu, **proposé** à un choix à valider et **à mesurer** à une valeur encore inconnue.
 
@@ -231,8 +231,8 @@ Les [conditions](https://open-meteo.com/en/terms) de l'accès gratuit imposent u
 
 | Contrat | Clé unique | Contenu | Consommateurs | Statut |
 |---|---|---|---|---|
-| [`silver.trips`](../contracts/silver.trips/README.md) | `trip_id` | 13 champs : trajet nettoyé, UTC, stations nullables, durée | M2 (Gold), M3 (analyses) | Proposé, PR #20 |
-| [`gold.hourly`](../contracts/gold.hourly/README.md) | (`station_id`, `hour_start`) | 13 champs : départs, arrivées, météo, 6 décalages | M3 (prévision), M4 (tableau de bord) | Proposé, PR #20 |
+| [`silver.trips`](../contracts/silver.trips/README.md) | `trip_id` | 13 champs : trajet nettoyé, UTC, stations nullables, durée | M2 (Gold), M3 (analyses) | Publié (PR #20 fusionnée) |
+| [`gold.hourly`](../contracts/gold.hourly/README.md) | (`station_id`, `hour_start`) | 13 champs : départs, arrivées, météo, 6 décalages | M3 (prévision), M4 (tableau de bord) | Publié (PR #20 fusionnée) |
 | [Correspondance des stations](station_mapping.md) | `trip_station_id` | `station_id` GBFS, nom, coordonnées, capacité | M1 (rejeu), M2, M3, M4 (carte) | Documentée, contrat à écrire |
 
 Règles communes :
@@ -261,11 +261,11 @@ Règles communes :
 | M2-T13 | EF10 | Lire l'export avec pandas, sans Spark | Schéma et nombre de lignes identiques à Gold | À planifier |
 | M2-T14 | EF11, ET05 | Interrompre chaque tâche du DAG puis relancer | Résultat identique à une exécution sans panne | À planifier |
 | M2-T15 | EF11 | Injecter plus de 1 % de lignes invalides | DAG arrêté avant Gold, ancienne version lisible | À planifier |
-| M2-T16 | ET06 | Clone neuf, puis `make up-spark`, `make smoke`, `make test` | Aucun échec | À rejouer après fusion |
+| M2-T16 | ET06 | Clone neuf, puis `make up-spark`, `make smoke`, `make test` | Aucun échec | À rejouer sur `main` |
 | M2-T17 | ET07 | Mesurer durée, pic mémoire et tailles Delta sur un mois | Pas d'`OOMKilled` ; valeurs reportées en section 4 | J2 |
 | M2-T18 | ET08 | `git ls-files` comparé aux exclusions du 6.4 | Aucun fichier brut ni secret | À chaque PR |
 
-Les préfixes « M2- » sont omis dans la colonne Exigences. Selon la PR #20, les 56 tests de la branche passent ; ils ne couvrent pas encore les jobs du J2.
+Les préfixes « M2- » sont omis dans la colonne Exigences. Selon la PR #20 (fusionnée), ses 56 tests passent ; ils ne couvrent pas encore les jobs du J2.
 
 ## 9. Risques et limites
 
