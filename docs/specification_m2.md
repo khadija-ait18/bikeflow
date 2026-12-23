@@ -44,7 +44,7 @@ Le mois est un paramètre du DAG, ce qui permet de reprendre un mois passé. L'a
 | ID | Exigence |
 |---|---|
 | M2-ET01 | Tables Bronze, Silver et Gold au format **Delta Lake** (PySpark 3.5.3, Delta 3.2.1), schéma contrôlé à l'écriture. |
-| M2-ET02 | Partitionnement au grain du mois lorsque le volume le justifie (3.1). |
+| M2-ET02 | Bronze partitionné par mois de fichier, Silver et Gold par date UTC (3.1). |
 | M2-ET03 | Relancer un mois déjà chargé ne change ni le nombre de lignes ni les valeurs métier (3.2). |
 | M2-ET04 | Horodatages stockés en **UTC** ; `America/New_York` pour lire les CSV et dériver les variables calendaires (3.3). |
 | M2-ET05 | Reprise à l'étape échouée, sans état intermédiaire visible des consommateurs (3.4). |
@@ -56,24 +56,26 @@ Le mois est un paramètre du DAG, ce qui permet de reprendre un mois passé. L'a
 
 | Table | Partitionnement | Raison |
 |---|---|---|
-| Bronze trajets | Mois source `AAAAMM` (proposé) | Correspond à l'unité de chargement et de remplacement. |
-| `silver.trips` | Aucun au J1, puis mois de `start_time` au-delà d'un an | Moins de 4 M lignes par mois : éviter les petits fichiers. |
-| `gold.hourly` | Aucun au J1, puis mois de `hour_start` | Environ 1,76 M lignes par mois. |
+| Bronze trajets et quarantaine | `_ingest_month` (`AAAAMM`) : mois du fichier source, pas date de chargement | Correspond à l'unité de chargement et de remplacement. |
+| `silver.trips` | `start_date` : date UTC de `start_time` | Lire seulement les jours utiles. Environ 124 000 lignes par jour en novembre 2026. |
+| `gold.hourly` | `hour_date` : date UTC de `hour_start` | Même grain que Silver. Environ 59 000 lignes par jour (2 443 stations × 24 h). |
+
+**Limite.** Une partition par jour produit de petits fichiers. Mesurer leur taille au J2 et, si besoin, les compacter (`OPTIMIZE`) ou revenir au mois.
 
 ### 3.2 Idempotence
 
 | Étape | Mécanisme proposé | Point d'attention |
 |---|---|---|
-| CSV → Bronze | `replaceWhere` sur le mois source | Un simple ajout doublerait le lot en cas de relance. |
-| Bronze → Silver | `MERGE` sur `trip_id` | Dédupliquer le lot avant : le `MERGE` échoue si plusieurs lignes sources visent la même ligne. `ingest_date` change à la relance. |
-| Rejets → quarantaine | `replaceWhere` sur le mois source | `trip_id` peut être absent : pas de `MERGE` possible. |
-| Silver → `gold.hourly` | `replaceWhere` sur l'intervalle d'heures recalculé | Remplace aussi les lignes devenues obsolètes, ce qu'un `MERGE` simple ne fait pas. |
+| CSV → Bronze | `replaceWhere` sur la partition `_ingest_month` | Un simple ajout doublerait le lot en cas de relance. Delta refuse une ligne d'un autre mois. |
+| Bronze → Silver | `MERGE` sur `trip_id` | Dédupliquer le lot avant : le `MERGE` échoue si plusieurs lignes sources visent la même ligne. `ingest_date` change à la relance. Un trajet retiré d'une archive republiée, ou rejeté après un changement de règle, reste en Silver : à traiter au J2. |
+| Rejets → quarantaine | `replaceWhere` sur la partition `_ingest_month` | `trip_id` peut être absent : pas de `MERGE` possible. |
+| Silver → `gold.hourly` | `MERGE` sur (`station_id`, `hour_start`), avec `WHEN NOT MATCHED BY SOURCE … DELETE` borné à l'intervalle d'heures recalculé | Un `MERGE` simple garderait les lignes devenues obsolètes, par exemple une station sortie du périmètre. Sans borne, la suppression effacerait les autres mois. |
 
-**Écart à trancher.** `architecture.md` prévoit un `MERGE` sur (`station_id`, `hour_start`) pour Gold et un Bronze en ajout seul. La proposition ci-dessus remplace ces deux points ; l'architecture sera alignée après validation.
+**Stratégie commune.** `architecture.md` (PR #22) décrit les mêmes modes d'écriture, clés et partitions, à la suite de la revue de M1. Ces mécanismes ont été essayés sur de petites tables Delta ; le test sur un mois complet reste à faire (M2-T07).
 
 **Un mois de fichier n'est pas un mois UTC.** Le fichier de novembre 2026 couvre, en heure de New York, les départs du `2026-11-01T04:00Z` au `2026-12-01T05:00Z` exclu, soit 721 heures. Trois règles en découlent :
 
-- remplacer l'intervalle d'heures exact, et non le mois UTC, sous peine d'effacer des heures issues d'un autre fichier ;
+- borner la suppression du `MERGE` Gold à l'intervalle d'heures exact, et non au mois UTC, sous peine d'effacer des heures issues d'un autre fichier ;
 - calculer Gold à partir de tout Silver, et non du seul dernier fichier : 272 trajets de novembre arrivent en décembre ;
 - lire les 168 heures précédentes pour les décalages et, après l'ajout tardif d'un mois ancien, recalculer aussi le mois suivant.
 
@@ -132,7 +134,7 @@ Les lignes Gold correspondent à 2 443 stations (2 448 moins 5 internes) multipl
 - **Disque : première contrainte.** Relevé le 22/12/2026 avec `df -h` : 3,5 Go libres sur 32 Go dans le Codespace. Trois mois en ZIP + CSV (2,91 Go) ne laisseraient presque rien aux tables Delta. Proposition : supprimer les CSV décompressés après contrôle de Bronze et garder les ZIP.
 - **Nombre de mois.** Un mois pour le J2. Ensuite, plusieurs mois consécutifs, à fixer avec M3 : les décalages à 168 h sont nuls pendant les 7 premiers jours d'historique, et un seul mois ne permet pas de juger la saisonnalité.
 
-**Reste à mesurer au J2 :** taille des tables Bronze, Silver et Gold en Delta, durée de chaque job, pic mémoire, coût du `MERGE` avec plusieurs mois chargés.
+**Reste à mesurer au J2 :** taille des tables Bronze, Silver et Gold en Delta, durée de chaque job, pic mémoire, taille des fichiers par partition, coût du `MERGE` avec plusieurs mois chargés (la clé `trip_id` seule ne permet pas d'écarter des partitions `start_date`).
 
 ## 5. Qualité des données
 
@@ -159,9 +161,11 @@ Une ligne qui enfreint au moins une règle part en quarantaine.
 | Doublons d'identifiant | 0 | 0 | Garder une seule ligne, compter |
 | Station de départ absente | 564 (0,03 %) | 1 856 (0,050 %) | Conserver, départ non compté dans Gold |
 | Station d'arrivée absente | 4 322 (0,20 %) | 12 279 (0,329 %) | Conserver, arrivée non comptée dans Gold |
-| Durée inférieure à 60 s | à mesurer | 1 | Conserver et signaler |
-| Durée supérieure à 3 h | à mesurer | 3 292 | Conserver jusqu'à 24 h |
-| Durée supérieure à 24 h | à mesurer | 824 (max. 26 h) | Rejeter |
+| Durée inférieure à 60 s | 0 | 1 | Conserver et signaler |
+| Durée supérieure à 3 h | 1 010 (0,048 %) | 3 292 (0,088 %) | Conserver jusqu'à 24 h |
+| Durée supérieure à 24 h | 288 (0,014 %) | 824 (0,022 %, max. 26 h) | Rejeter |
+
+Durées de janvier 2025 : mesures de M1, données dans la revue de la [PR #25](https://github.com/khadija-ait18/bikeflow/pull/25). Celles de novembre sont calculées après la correction du changement d'heure (3.3) ; sur les valeurs brutes, on compterait 3 286 trajets de plus de 3 h et 819 de plus de 24 h. Les lignes de plus de 3 h incluent celles de plus de 24 h.
 
 Un trajet dont une seule extrémité est connue reste utile : chaque départ et chaque arrivée est compté séparément.
 
@@ -180,7 +184,10 @@ L'identifiant des trajets correspond au `short_name` GBFS, jamais au `station_id
 |---|---:|---:|
 | Identifiants appariés par `short_name` | 2 112 / 2 277 (92,75 %) | 2 433 / 2 448 (99,39 %) |
 | Avec repli par nom identique | à mesurer | 2 436 / 2 448 (99,51 %) |
-| Extrémités de trajets appariées (`short_name`) | à mesurer | 99,73 % |
+| Extrémités renseignées appariées (`short_name`) | 95,20 % | 7 424 918 / 7 445 301 (99,73 %) |
+| Trajets aux deux extrémités renseignées et appariées | 1 922 528 / 2 124 475 (90,49 %) | 3 695 777 / 3 729 718 (99,09 %) |
+
+Les deux derniers taux ne se comparent pas entre eux : le premier compte chaque extrémité séparément, le second exige les deux et porte sur tous les trajets. Janvier 2025 : mesures de M1 (revue de la PR #25 et [validation des sources](data_validation.md)). En novembre, les 33 941 autres trajets ont une extrémité absente (13 814) ou une station non appariée (20 127).
 
 Pour les stations appariées de novembre, les noms sont identiques et l'écart de position ne dépasse pas 32,9 m. Cela lève, pour ce mois, la réserve de M1 sur les noms et les coordonnées.
 
@@ -290,7 +297,7 @@ Les préfixes « M2- » sont omis dans la colonne Exigences. Selon la PR #20 (fu
 | Définition de H+1 : heure commençant à `t + 1` (`problem_statement.md`) ou `[t, t + 1 h[` (PR #17) | Retenir `[t, t + 1 h[` : le décalage à 1 h est alors connu à la décision. Avec l'autre définition, il ne l'est pas. | M3 |
 | Lecture de Gold par le tableau de bord | Export Parquet | M4 |
 | Noms, coordonnées et capacités demandés par M4 | Table de correspondance exportée | M4 |
-| Écriture de Bronze et de Gold (`replaceWhere`) | Aligner `architecture.md` et les contrats (3.2) | M2 |
+| Contrats à aligner sur 3.1 et 3.2 | Ajouter `start_date` à `silver.trips` et `hour_date` à `gold.hourly`, corriger leur partitionnement (« aucun au J1 ») et la mention « append-only » de `lakehouse/bronze/README.md` | M2, M3, M4 |
 | Seuil de rejet de 1 % et trajets de plus de 24 h | Confirmer au J2 | M3 |
 | 7 stations publiques sans correspondance | Garder l'identifiant historique | M3 |
 | Flux Kafka vers Bronze, annoncé dans `contracts/README.md` | À confirmer ou à retirer | M1, M4 |
