@@ -192,7 +192,7 @@ Les images et leurs versions viennent de `docker-compose.yml`. Celles marquées 
 | Bus de messages | Découpler le producteur du streaming | `apache/kafka:3.9.2`, KRaft, 1 broker | M1 | `station.status.v1` | `station.status.v1` |
 | Streaming | Valider, dédupliquer, garder le dernier état, détecter les alertes | Spark Structured Streaming, `bikeflow/spark:3.5.3-delta3.2.1` | M4 | `station.status.v1` | `station_state`, `alerts` |
 | Base d'état | Servir l'état courant et les alertes | `mongo:8.0.40` | M4 | `station_state`, `alerts` | `station_state`, `alerts` |
-| Bronze | Conserver les données brutes, en ajout seul | PySpark 3.5.3 + Delta 3.2.1 (image Spark) | M2 | CSV Citi Bike, JSON Open-Meteo | tables brutes internes à M2 |
+| Bronze | Conserver les données brutes, un lot remplaçable par mois de fichier | PySpark 3.5.3 + Delta 3.2.1 (image Spark) | M2 | CSV Citi Bike, JSON Open-Meteo | tables brutes internes à M2 |
 | Silver | Typer, convertir en UTC, contrôler, dédupliquer | idem | M2 | Bronze | `silver.trips` |
 | Gold `hourly` | Agréger par station et par heure, joindre la météo | idem | M2 | `silver.trips`, météo | `gold.hourly` |
 | Correspondance des stations | Relier les identifiants des deux chaînes | PySpark, fichiers Parquet et CSV | M2 | identifiants des trajets, `station_information` | `station_mapping_AAAAMM` |
@@ -270,10 +270,11 @@ même job, ce qui permet de tester le streaming sans dépendre de l'API.
   invalides.
 - **Delta dans le lakehouse** : transactions ACID, `MERGE`, schéma contrôlé à l'écriture et
   historique des versions.
-- **Partitionnement par date, au grain du mois.** Les contrats de la PR #20 ne partitionnent pas au
-  J1 (environ 4 M lignes par mois en Silver, 1,7 M en Gold), pour ne pas multiplier les petits
-  fichiers. La cible, au-delà d'un an d'historique pour Silver, est une partition par mois de
-  `start_time` (Silver) et de `hour_start` (Gold), qui correspond au rythme de chargement.
+- **Partitionnement.** Bronze par `_ingest_month` (`AAAAMM`, mois du fichier source et non date de
+  chargement), Silver par `start_date` (date UTC de `start_time`), Gold `hourly` par `hour_date`
+  (date UTC de `hour_start`). Une partition par jour contient environ 124 000 lignes en Silver et
+  59 000 en Gold : la taille des fichiers est à mesurer au J2, avec compactage (`OPTIMIZE`) ou
+  retour au mois si besoin. Les contrats de la PR #20, sans partitionnement au J1, restent à aligner.
 
 ### Idempotence
 
@@ -284,10 +285,13 @@ Relancer un traitement ne doit rien dupliquer. Chaque étape a son mécanisme :
 | Producteur → Kafka | `event_id` déterministe : un renvoi porte le même identifiant. La PR #13 propose un SHA-256 des champs de l'observation, sans `ingest_time`. En rejeu, il inclut `ride_id` et le type de mouvement. |
 | Kafka → Spark | Déduplication par `event_id` dans la limite du watermark, checkpoint pour la reprise. |
 | Spark → MongoDB | Upsert : `station_state` par (`source`, `station_id`), seulement si `event_time` n'est pas plus ancien ; `alerts` par une clé stable, par exemple (`event_id`, type d'alerte), à fixer par M4. |
-| Bronze → Silver | `MERGE` Delta sur `trip_id`. Bronze étant en ajout seul, dédupliquer le lot **avant** le `MERGE`, qui échoue si plusieurs lignes sources visent la même ligne. |
-| Silver → Gold | `MERGE` sur (`station_id`, `hour_start`). Clés de `gold.predictions` et `gold.routes` à définir par M3. |
+| CSV → Bronze | `replaceWhere` sur la partition `_ingest_month` : relancer un mois remplace son lot, sans toucher aux autres. Même règle pour la quarantaine. |
+| Bronze → Silver | `MERGE` Delta sur `trip_id`. Dédupliquer le lot **avant** le `MERGE`, qui échoue si plusieurs lignes sources visent la même ligne. |
+| Silver → Gold `hourly` | `MERGE` sur (`station_id`, `hour_start`), avec `WHEN NOT MATCHED BY SOURCE … DELETE` borné à l'intervalle d'heures recalculé : les lignes obsolètes disparaissent, les autres mois restent intacts. Clés de `gold.predictions` et `gold.routes` à définir par M3. |
 
-Le `MERGE` et l'upsert restent nécessaires malgré la déduplication : après une panne, Spark peut
+Cette stratégie est la même que dans `specification_m2.md` (PR #25, sections 3.1 et 3.2).
+
+L'upsert MongoDB reste nécessaire malgré la déduplication : après une panne, Spark peut
 réécrire un micro-lot déjà envoyé à MongoDB.
 
 ### Séparation live / replay
