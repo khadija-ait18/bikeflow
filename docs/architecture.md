@@ -9,7 +9,8 @@ Bronze/Silver/Gold, les DAG métier et le dashboard restent à écrire.
 Certaines informations viennent de travaux non encore fusionnés dans `main`. Elles sont signalées
 par leur PR :
 [#15](https://github.com/khadija-ait18/bikeflow/pull/15) (prototype streaming, M4),
-[#17](https://github.com/khadija-ait18/bikeflow/pull/17) (protocole de prévision, M3).
+[#17](https://github.com/khadija-ait18/bikeflow/pull/17) (protocole de prévision, M3),
+[#26](https://github.com/khadija-ait18/bikeflow/pull/26) (contrats MongoDB, M4).
 Le profilage, la correspondance des stations et les contrats Silver/Gold (M2) sont dans `main`
 depuis la fusion de la [PR #20](https://github.com/khadija-ait18/bikeflow/pull/20), et le calcul de
 `event_id` (M1) depuis celle de la [PR #13](https://github.com/khadija-ait18/bikeflow/pull/13).
@@ -44,7 +45,7 @@ flowchart TB
   SRC -->|"JSON GBFS,<br/>CSV (rejeu)"| PROD
   PROD -->|"station.status.v1"| KAFKA
   KAFKA -->|"station.status.v1"| STREAM
-  STREAM -->|"station_state<br/>alerts"| MONGO
+  STREAM -->|"station_state<br/>alerts<br/>rejected_events"| MONGO
   MONGO -->|"station_state<br/>alerts"| DASH
 
   SRC -->|"CSV, JSON"| BRONZE
@@ -149,7 +150,7 @@ flowchart TB
   REJEU -->|"états<br/>source=replay"| PROD
   PROD -->|"station.status.v1"| KAFKA
   KAFKA -->|"station.status.v1"| STREAM
-  STREAM -->|"station_state<br/>alerts"| MONGO
+  STREAM -->|"station_state<br/>alerts<br/>rejected_events"| MONGO
   MONGO -->|"station_state<br/>alerts"| DASH
 
   MAP -.->|"station_mapping"| REJEU
@@ -169,7 +170,8 @@ flowchart TB
 correspondance des stations. Trait épais : ordres d'exécution d'Airflow. Couleurs : bleu M1, vert M2,
 jaune M3, rose M4, gris source externe. Aucune flèche ne relie
 Airflow à la chaîne temps réel : le job de streaming est un processus continu, démarré séparément
-et repris depuis son checkpoint. **Airflow ne le relance pas.**
+et repris depuis son checkpoint. **Airflow ne le relance pas.** `rejected_events` s'arrête à MongoDB :
+cette collection sert au diagnostic qualité de M4, pas à l'affichage des stations.
 
 **État des contrats** (voir [`contracts/`](../contracts/README.md)) :
 
@@ -178,8 +180,12 @@ et repris depuis son checkpoint. **Airflow ne le relance pas.**
 | [`station.status.v1`](../contracts/station.status.v1.md) | M1 | publié, avec le calcul de `event_id` (PR #13 fusionnée) |
 | [`silver.trips`](../contracts/silver.trips/README.md), [`gold.hourly`](../contracts/gold.hourly/README.md) | M2 | publiés (PR #20 fusionnée) |
 | `gold.predictions`, `gold.routes` | M3 | à écrire |
-| `station_state`, `alerts` | M4 | à écrire |
+| `station_state`, `alerts`, `rejected_events` | M4 | définis et testés ([PR #26](https://github.com/khadija-ait18/bikeflow/pull/26)) |
 | Correspondance des stations | M2 | documentée dans [`station_mapping.md`](station_mapping.md) (PR #20), sans contrat dans `contracts/` |
+
+Les tests de la PR #26 portent sur les schémas et leurs exemples ; les écritures MongoDB restent à
+implémenter. La PR soumet encore `rejected_events` et les durées de conservation à la validation de
+l'équipe.
 
 ## 2. Composants
 
@@ -191,8 +197,8 @@ Les images et leurs versions viennent de `docker-compose.yml`. Celles marquées 
 | Producteur | Interroger GBFS, valider, publier | Python, kafka-python 3.0.12 ¹ | M1 | JSON GBFS | `station.status.v1` |
 | Simulateur de rejeu | Reconstruire des états à partir des trajets, à débit réglable | Python, kafka-python 3.0.12 ¹ | M1 | CSV Citi Bike, correspondance des stations | `station.status.v1` (`source=replay`) |
 | Bus de messages | Découpler le producteur du streaming | `apache/kafka:3.9.2`, KRaft, 1 broker | M1 | `station.status.v1` | `station.status.v1` |
-| Streaming | Valider, dédupliquer, garder le dernier état, détecter les alertes | Spark Structured Streaming, `bikeflow/spark:3.5.3-delta3.2.1` | M4 | `station.status.v1` | `station_state`, `alerts` |
-| Base d'état | Servir l'état courant et les alertes | `mongo:8.0.40` | M4 | `station_state`, `alerts` | `station_state`, `alerts` |
+| Streaming | Valider, isoler les messages invalides, dédupliquer, garder le dernier état, détecter les alertes | Spark Structured Streaming, `bikeflow/spark:3.5.3-delta3.2.1` | M4 | `station.status.v1` | `station_state`, `alerts`, `rejected_events` |
+| Base d'état | Servir l'état courant et les alertes ; conserver dans `rejected_events` les messages Kafka rejetés pour erreur de données (diagnostic qualité) | `mongo:8.0.40` | M4 | `station_state`, `alerts`, `rejected_events` | `station_state`, `alerts`, `rejected_events` |
 | Bronze | Conserver les données brutes, un lot remplaçable par mois de fichier | PySpark 3.5.3 + Delta 3.2.1 (image Spark) | M2 | CSV Citi Bike, JSON Open-Meteo | tables brutes internes à M2 |
 | Silver | Typer, convertir en UTC, contrôler, dédupliquer | idem | M2 | Bronze | `silver.trips` |
 | Gold `hourly` | Agréger par station et par heure, joindre la météo | idem | M2 | `silver.trips`, météo | `gold.hourly` |
@@ -206,6 +212,11 @@ Les images et leurs versions viennent de `docker-compose.yml`. Celles marquées 
 Les tables `gold.predictions` et `gold.routes` sont stockées dans le lakehouse de M2, mais
 **produites par M3**, conformément à `contracts/README.md`.
 
+Un document de `rejected_events` représente **un message Kafka rejeté pour erreur de données**, avec
+ses motifs et ses coordonnées Kafka, et non un incident de disponibilité. Les doublons et les
+observations tardives valides n'y figurent pas : ils sont comptabilisés séparément. Une panne de
+MongoDB ou de Spark doit déclencher une reprise, pas un rejet.
+
 ### DAG batch
 
 1. **Collecte** : archive mensuelle des trajets, météo historique, fiche `station_information`.
@@ -213,7 +224,7 @@ Les tables `gold.predictions` et `gold.routes` sont stockées dans le lakehouse 
    contrat proposé prévoit l'échec du chargement si plus de 1 % des lignes d'un mois sont rejetées
    (seuil à confirmer au J2).
 3. **Agrégation** : `gold.hourly`, puis les traitements de M3 (`gold.predictions`, `gold.routes`).
-4. **Export** : mise à disposition des tables Gold pour le dashboard (forme à décider, section 5).
+4. **Export** : mise à disposition des tables Gold pour le dashboard (export Parquet proposé, à confirmer, section 5).
 
 ## 3. Justification des choix
 
@@ -269,7 +280,7 @@ même job, ce qui permet de tester le streaming sans dépendre de l'API.
 
 - **JSON dans Kafka** : lisible, simple à tester (`station.status.v1.test.jsonl`) et suffisant à ce
   débit. JSON n'impose pas de schéma : le consommateur valide les 14 champs et isole les messages
-  invalides.
+  invalides dans `rejected_events`.
 - **Delta dans le lakehouse** : transactions ACID, `MERGE`, schéma contrôlé à l'écriture et
   historique des versions.
 - **Partitionnement.** Bronze par `_ingest_month` (`AAAAMM`, mois du fichier source et non date de
@@ -286,12 +297,20 @@ Relancer un traitement ne doit rien dupliquer. Chaque étape a son mécanisme :
 |---|---|
 | Producteur → Kafka | `event_id` déterministe : un renvoi porte le même identifiant. Le contrat (PR #13, fusionnée) définit un SHA-256 des champs de l'observation, sans `ingest_time`. En rejeu, il inclut `ride_id` et le type de mouvement. |
 | Kafka → Spark | Déduplication par `event_id` dans la limite du watermark, checkpoint pour la reprise. |
-| Spark → MongoDB | Upsert : `station_state` par (`source`, `station_id`), seulement si `event_time` n'est pas plus ancien ; `alerts` par une clé stable, par exemple (`event_id`, type d'alerte), à fixer par M4. |
+| Spark → MongoDB | Upsert : `station_state` par (`source`, `station_id`), seulement si `event_time` est plus récent ; `alerts` par `alert_id`, déterministe **par épisode d'alerte** et non par observation (voir ci-dessous) ; `rejected_events` par `rejection_id`, SHA-256 de `[topic, partition, offset]`, avec `$setOnInsert` pour conserver le premier rejet. |
 | CSV → Bronze | `replaceWhere` sur la partition `_ingest_month` : relancer un mois remplace son lot, sans toucher aux autres. Même règle pour la quarantaine. |
 | Bronze → Silver | `MERGE` Delta sur `trip_id`. Dédupliquer le lot **avant** le `MERGE`, qui échoue si plusieurs lignes sources visent la même ligne. |
 | Silver → Gold `hourly` | `MERGE` sur (`station_id`, `hour_start`), avec `WHEN NOT MATCHED BY SOURCE … DELETE` borné à l'intervalle d'heures recalculé : les lignes obsolètes disparaissent, les autres mois restent intacts. Clés de `gold.predictions` et `gold.routes` à définir par M3. |
 
 Cette stratégie est la même que dans `specification_m2.md` (PR #25, sections 3.1 et 3.2).
+
+**Identité d'une alerte (PR #26).** Un document `alerts` représente un épisode, de son ouverture à sa
+résolution. `alert_id` est le SHA-256 hexadécimal de la sérialisation JSON UTF-8 compacte du tableau
+`[source, station_id, alert_family, opening_event_id]`, où `alert_family` vaut `BIKES`
+(`LOW_BIKES`, `EMPTY`) ou `DOCKS` (`LOW_DOCKS`, `FULL`) et `opening_event_id` est l'événement qui a
+ouvert l'épisode. Tant que l'épisode dure, même si la gravité change, `alert_id` est conservé et le
+document est mis à jour ; après résolution, une nouvelle rupture ouvre un nouvel épisode. Un index
+unique partiel garantit un seul épisode `ACTIVE` par (`source`, `station_id`, `alert_family`).
 
 L'upsert MongoDB reste nécessaire malgré la déduplication : après une panne, Spark peut
 réécrire un micro-lot déjà envoyé à MongoDB.
@@ -376,13 +395,13 @@ une prévision disponible à l'heure de décision.
 
 **Points à trancher**
 
-| Point | Constat | Qui |
-|---|---|---|
-| **Lancement des jobs Spark par Airflow** | L'image Airflow ne contient pas PySpark, et `docker-compose.yml` ne lui donne aucun accès au conteneur Spark. Le mécanisme reste à choisir. | M2 |
-| **Stock courant pour les tournées** | Le calcul du stock projeté exige le stock courant, mais M3 n'est pas consommateur déclaré de `station_state`. La lecture imposerait de passer par la table de correspondance. | M3, M4 |
-| **Lecture de Gold par le dashboard** | Lire Delta via Spark ajoute une session de 2 Go. Un export Parquet ou MongoDB l'éviterait. | M2, M4 |
-| **Kafka vers Bronze** | `contracts/README.md` déclare Bronze consommateur de `station.status.v1`. Ce flux n'est pas dans le schéma : à confirmer ou à retirer. | M2 |
-| **Retard toléré et seuil préventif** | Le watermark de 10 min et le seuil de 20 % (PR #19) sont des valeurs initiales de M4, à valider expérimentalement. | M4, M1 |
+| Point | Constat | Statut | Qui |
+|---|---|---|---|
+| **Lancement des jobs Spark par Airflow** | L'image Airflow ne contient pas PySpark, et `docker-compose.yml` ne lui donne aucun accès au conteneur Spark. Le mécanisme reste à choisir. | à trancher | M2 |
+| **Stock courant pour les tournées** | Le calcul du stock projeté exige le stock courant, mais M3 n'est pas consommateur déclaré de `station_state`. **Proposition de M4** : accès de M3 en lecture seule à `station_state` pour l'heuristique de tournées. La lecture imposerait de passer par la table de correspondance. | proposé, à confirmer en équipe | M3, M4 |
+| **Lecture de Gold par le dashboard** | Lire Delta via Spark ajoute une session de 2 Go. **Proposition de M4** : export Parquet des tables Gold pour le dashboard, produit par l'étape export du DAG Airflow (M2). | proposé, à confirmer en équipe | M2, M4 |
+| **Kafka vers Bronze** | `contracts/README.md` déclare Bronze consommateur de `station.status.v1`. Ce flux n'est pas dans le schéma : à confirmer ou à retirer. | à trancher | M2 |
+| **Retard toléré et seuil préventif** | Le watermark de 10 min et le seuil de 20 % (PR #19) sont des valeurs initiales de M4, à valider expérimentalement. | à trancher | M4, M1 |
 
 ## 6. Comment lire ce dépôt
 
