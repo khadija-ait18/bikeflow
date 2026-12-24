@@ -1,7 +1,7 @@
 # BikeFlow — Spécification M4 : streaming, alertes et tableau de bord
 
 **Jalon J1 — Issue #8 — Responsable : Marwa Azhor (M4)**  
-Statut : proposition pour validation collective.
+**J1.** Contribution validée par M4. Les interfaces avec M2 et M3 restent à confirmer en équipe.
 
 ## 1. Objectif et périmètre
 
@@ -63,7 +63,7 @@ Kafka → parsing et validation Spark → séparation des sources → contrôle 
 | `alerts` | Famille, gravité, statut, ouverture, actualisation, résolution et motif ; identifiant déterministe d'épisode basé sur l'événement d'ouverture et la famille ; unicité d'un épisode actif par source/station/famille |
 | `rejected_events` | Motif, date, message ou extrait utile ; clé Kafka déterministe topic/partition/offset pour les rejets Kafka |
 
-Les noms et schémas détaillés sont proposés pour validation. Un stockage technique complémentaire pourra être nécessaire pour la reprise et la déduplication durable.
+Les trois schémas et leurs tests ont été intégrés à `main` par la [PR #26](https://github.com/khadija-ait18/bikeflow/pull/26). Consulter le [répertoire commun des contrats](../contracts/README.md) pour les formats et le [cahier des charges](cahier_des_charges.md) pour les interfaces proposées. Un stockage technique complémentaire pourra être nécessaire pour la reprise et la déduplication durable.
 
 ## 5. Tableau de bord
 

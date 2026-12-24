@@ -94,7 +94,7 @@ Le [guide d’infrastructure](infra.md) décrit l’environnement commun. La [sp
 | Silver · `silver.trips` | `start_date` (date UTC de départ) | Dédupliquer le lot puis appliquer `MERGE` sur `trip_id`. |
 | Gold · `gold.hourly` | `hour_date` (date UTC du créneau) | Appliquer `MERGE` sur (`station_id`, `hour_start`). Limiter la suppression des lignes obsolètes aux heures recalculées pour préserver les autres périodes. |
 
-**Points à confirmer.** Vérifier que les traitements J2 respectent les contrats publiés. Vérifier le recalcul aux frontières de mois, le seuil d’arrêt proposé au-delà de 1 % de rejets et le traitement des trajets de plus de 24 h. Confirmer avec M4 l’export Parquet et l’éventuel archivage Kafka en Bronze.
+**Points à confirmer.** Vérifier que les traitements J2 respectent les contrats publiés. Vérifier le recalcul aux frontières de mois, le seuil d’arrêt proposé au-delà de 1 % de rejets et le traitement des trajets de plus de 24 h. Confirmer avec M4 l’éventuel archivage Kafka en Bronze.
 
 ### 5.1. Traitement temps réel et règles d'alerte — M4
 
@@ -124,7 +124,18 @@ Les alertes persistantes sont actualisées sans création systématique d'une no
 - Écritures idempotentes dans MongoDB et checkpoints persistants pour la reprise après interruption.
 - Séparation des états et des alertes du direct et de la simulation.
 
-Trois collections MongoDB principales sont proposées : `station_state` pour les derniers états, `alerts` pour le suivi des alertes et `rejected_events` pour les données invalides.
+**Livrables M4 intégrés à `main`.** La [PR #15](https://github.com/khadija-ait18/bikeflow/pull/15) fournit le prototype local de streaming. La [PR #26](https://github.com/khadija-ait18/bikeflow/pull/26) publie les contrats MongoDB et leurs tests. Le dossier [`contracts/`](../contracts/README.md) sert de référence commune pour les formats échangés. Les écritures MongoDB restent à vérifier de bout en bout.
+
+| Collection | Usage |
+|---|---|
+| [`station_state`](../contracts/station_state/schema.json) | Conserver le dernier état par source et par station. |
+| [`alerts`](../contracts/alerts/schema.json) | Suivre chaque épisode d’alerte jusqu’à sa résolution. |
+| [`rejected_events`](../contracts/rejected_events/schema.json) | Diagnostiquer les messages invalides et leur motif de rejet. |
+
+**Interfaces à confirmer en équipe** conformément à l’[architecture](architecture.md).
+
+- **M2 et M4.** L’étape d’export du DAG Airflow de M2 produirait les tables Gold au format Parquet pour que le tableau de bord puisse les lire sans démarrer Spark.
+- **M3 et M4.** Pour préparer les tournées, M3 disposerait d’un accès en lecture seule à `station_state`. La table de correspondance relierait les codes historiques aux identifiants GBFS. M4 conserverait la responsabilité des écritures.
 
 ### 5.3. Réactivité et dimensionnement — M4
 
