@@ -7,11 +7,12 @@ Docker et les scripts d'exploration des sources existent ; le producteur Kafka, 
 Bronze/Silver/Gold, les DAG métier et le dashboard restent à écrire.
 
 Certaines informations viennent de travaux non encore fusionnés dans `main`. Elles sont signalées
-par leur PR : [#13](https://github.com/khadija-ait18/bikeflow/pull/13) (`event_id`, M1),
+par leur PR :
 [#15](https://github.com/khadija-ait18/bikeflow/pull/15) (prototype streaming, M4),
 [#17](https://github.com/khadija-ait18/bikeflow/pull/17) (protocole de prévision, M3).
 Le profilage, la correspondance des stations et les contrats Silver/Gold (M2) sont dans `main`
-depuis la fusion de la [PR #20](https://github.com/khadija-ait18/bikeflow/pull/20).
+depuis la fusion de la [PR #20](https://github.com/khadija-ait18/bikeflow/pull/20), et le calcul de
+`event_id` (M1) depuis celle de la [PR #13](https://github.com/khadija-ait18/bikeflow/pull/13).
 
 ## 1. Vue d'ensemble
 
@@ -174,7 +175,7 @@ et repris depuis son checkpoint. **Airflow ne le relance pas.**
 
 | Contrat | Producteur | Statut |
 |---|---|---|
-| [`station.status.v1`](../contracts/station.status.v1.md) | M1 | écrit ; calcul de `event_id` précisé dans la PR #13 |
+| [`station.status.v1`](../contracts/station.status.v1.md) | M1 | publié, avec le calcul de `event_id` (PR #13 fusionnée) |
 | [`silver.trips`](../contracts/silver.trips/README.md), [`gold.hourly`](../contracts/gold.hourly/README.md) | M2 | publiés (PR #20 fusionnée) |
 | `gold.predictions`, `gold.routes` | M3 | à écrire |
 | `station_state`, `alerts` | M4 | à écrire |
@@ -283,7 +284,7 @@ Relancer un traitement ne doit rien dupliquer. Chaque étape a son mécanisme :
 
 | Étape | Mécanisme |
 |---|---|
-| Producteur → Kafka | `event_id` déterministe : un renvoi porte le même identifiant. La PR #13 propose un SHA-256 des champs de l'observation, sans `ingest_time`. En rejeu, il inclut `ride_id` et le type de mouvement. |
+| Producteur → Kafka | `event_id` déterministe : un renvoi porte le même identifiant. Le contrat (PR #13, fusionnée) définit un SHA-256 des champs de l'observation, sans `ingest_time`. En rejeu, il inclut `ride_id` et le type de mouvement. |
 | Kafka → Spark | Déduplication par `event_id` dans la limite du watermark, checkpoint pour la reprise. |
 | Spark → MongoDB | Upsert : `station_state` par (`source`, `station_id`), seulement si `event_time` n'est pas plus ancien ; `alerts` par une clé stable, par exemple (`event_id`, type d'alerte), à fixer par M4. |
 | CSV → Bronze | `replaceWhere` sur la partition `_ingest_month` : relancer un mois remplace son lot, sans toucher aux autres. Même règle pour la quarantaine. |
@@ -364,15 +365,22 @@ une prévision disponible à l'heure de décision.
 - Mesures : ne lancer que les profils utiles, traiter un mois à la fois, éviter `.toPandas()` et
   `.collect()` sur une grosse table, ne pas lancer un gros batch pendant une démonstration temps réel.
 
-## 5. Points à trancher
+## 5. Décisions retenues et points à trancher
+
+**Décisions retenues**
+
+| Décision | Contenu | Qui |
+|---|---|---|
+| **Définition de H+1** | À l'heure de décision `t`, la cible est `[t, t + 1 h[` : à 10 h, de 10 h inclus à 11 h exclu. Le décalage à 1 h de `gold.hourly` porte donc sur une heure terminée à la décision. `problem_statement.md` est aligné dans la PR #17. | M3, M2 |
+| **Mois de référence** | Novembre 2026 pour le J2, mieux apparié à GBFS. Rejeu et Gold portent sur ce même mois ; janvier 2025 reste la période de comparaison. | M1, M2, M3 |
+
+**Points à trancher**
 
 | Point | Constat | Qui |
 |---|---|---|
-| **Définition de H+1** | `problem_statement.md` vise l'heure qui commence à *t+1* ; la PR #17 vise `[t, t + 1 h[`. Cela change les décalages utilisables. | M3, M2 |
 | **Lancement des jobs Spark par Airflow** | L'image Airflow ne contient pas PySpark, et `docker-compose.yml` ne lui donne aucun accès au conteneur Spark. Le mécanisme reste à choisir. | M2 |
 | **Stock courant pour les tournées** | Le calcul du stock projeté exige le stock courant, mais M3 n'est pas consommateur déclaré de `station_state`. La lecture imposerait de passer par la table de correspondance. | M3, M4 |
 | **Lecture de Gold par le dashboard** | Lire Delta via Spark ajoute une session de 2 Go. Un export Parquet ou MongoDB l'éviterait. | M2, M4 |
-| **Mois de référence** | M1 a mesuré janvier 2025, M2 novembre 2026. Rejeu et Gold doivent porter sur le même mois pour être comparables. | M1, M2, M3 |
 | **Kafka vers Bronze** | `contracts/README.md` déclare Bronze consommateur de `station.status.v1`. Ce flux n'est pas dans le schéma : à confirmer ou à retirer. | M2 |
 | **Retard toléré et seuil préventif** | Le watermark de 10 min et le seuil de 20 % (PR #19) sont des valeurs initiales de M4, à valider expérimentalement. | M4, M1 |
 
