@@ -10,7 +10,7 @@ from streaming.alert_rules import detect_alerts
 from streaming.event_processor import EventProcessor
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 
 TEST_FILE = (
     ROOT / "contracts" / "station.status.v1.test.jsonl"
