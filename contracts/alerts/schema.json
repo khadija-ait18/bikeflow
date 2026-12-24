@@ -1,0 +1,259 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BikeFlow alerts v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "alert_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "station_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "source": {
+      "enum": [
+        "live",
+        "replay"
+      ]
+    },
+    "alert_family": {
+      "enum": [
+        "BIKES",
+        "DOCKS"
+      ]
+    },
+    "alert_type": {
+      "enum": [
+        "EMPTY",
+        "FULL",
+        "LOW_BIKES",
+        "LOW_DOCKS"
+      ]
+    },
+    "severity": {
+      "enum": [
+        "CRITICAL",
+        "WARNING"
+      ]
+    },
+    "status": {
+      "enum": [
+        "ACTIVE",
+        "RESOLVED"
+      ]
+    },
+    "opened_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "last_seen_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "resolved_at": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "opening_event_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "last_event_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "resolution_event_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "resolution_reason": {
+      "enum": [
+        null,
+        "NORMAL",
+        "SERVICE_CLOSED",
+        "NOT_INSTALLED"
+      ]
+    },
+    "bikes_available": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "docks_available": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "capacity": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    }
+  },
+  "required": [
+    "alert_id",
+    "station_id",
+    "source",
+    "alert_family",
+    "alert_type",
+    "severity",
+    "status",
+    "opened_at",
+    "last_seen_at",
+    "resolved_at",
+    "opening_event_id",
+    "last_event_id",
+    "resolution_event_id",
+    "resolution_reason",
+    "bikes_available",
+    "docks_available",
+    "capacity",
+    "schema_version"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "alert_type": {
+            "const": "EMPTY"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "alert_family": {
+            "const": "BIKES"
+          },
+          "severity": {
+            "const": "CRITICAL"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "alert_type": {
+            "const": "FULL"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "alert_family": {
+            "const": "DOCKS"
+          },
+          "severity": {
+            "const": "CRITICAL"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "alert_type": {
+            "const": "LOW_BIKES"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "alert_family": {
+            "const": "BIKES"
+          },
+          "severity": {
+            "const": "WARNING"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "alert_type": {
+            "const": "LOW_DOCKS"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "alert_family": {
+            "const": "DOCKS"
+          },
+          "severity": {
+            "const": "WARNING"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "ACTIVE"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "resolved_at": {
+            "type": "null"
+          },
+          "resolution_reason": {
+            "type": "null"
+          },
+          "resolution_event_id": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "resolved_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "resolution_reason": {
+            "enum": [
+              "NORMAL",
+              "SERVICE_CLOSED",
+              "NOT_INSTALLED"
+            ]
+          },
+          "resolution_event_id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          }
+        }
+      }
+    }
+  ],
+  "$comment": "invalid.json : EMPTY avec WARNING viole la règle de gravité."
+}

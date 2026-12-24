@@ -1,0 +1,20 @@
+{
+  "alert_id": "8a9d0134b418548011b54de82df449d16829c48ed667a0380fbc612ff837828e",
+  "station_id": "TEST-A",
+  "source": "live",
+  "alert_family": "BIKES",
+  "alert_type": "EMPTY",
+  "severity": "WARNING",
+  "status": "ACTIVE",
+  "opened_at": "2026-12-21T09:00:00Z",
+  "last_seen_at": "2026-12-21T09:01:00Z",
+  "resolved_at": null,
+  "opening_event_id": "fixture-1",
+  "last_event_id": "fixture-2",
+  "resolution_event_id": null,
+  "resolution_reason": null,
+  "bikes_available": 0,
+  "docks_available": 20,
+  "capacity": 20,
+  "schema_version": 1
+}
