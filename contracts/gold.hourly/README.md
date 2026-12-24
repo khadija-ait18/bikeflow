@@ -5,10 +5,10 @@
 | **Propriétaire (producteur)** | M2 |
 | **Consommateurs** | M3 (prévision H+1, référence historique), M4 (dashboard) |
 | **Source** | `silver.trips` (lignes conformes) + météo Open-Meteo (à joindre) |
-| **Emplacement** | `data/gold/hourly` (Delta) |
+| **Emplacement** | `data/lakehouse/gold/hourly` (Delta) |
 | **Fréquence** | recalculé après chaque chargement mensuel de `silver.trips` |
 | **Clé unique** | (`station_id`, `hour_start`) |
-| **Partitionnement** | aucun au J1 (≈ 2 400 stations × 720 h ≈ 1,7 M lignes/mois) ; ensuite par mois de `hour_start` |
+| **Partitionnement** | `hour_date` (date UTC de `hour_start`), environ 59 000 lignes par jour. Filtrer sur `hour_date` pour ne lire que les jours utiles. |
 | **Schéma** | [`schema.json`](schema.json), miroir Spark : `lakehouse/schemas.py` (`GOLD_HOURLY`) |
 | **Transformation** | `lakehouse/gold/hourly_transform.py` (`build_hourly`) |
 
@@ -29,6 +29,7 @@ station, un jour). Échantillon plus large pour M3 : [`../samples/`](../samples/
 | `precipitation` | double | oui | mm sur l'heure (Open-Meteo). **Null tant que la météo n'est pas jointe.** |
 | `departures_lag_1h`, `_24h`, `_168h` | long | oui | `departures` de la même station à `hour_start − 1 h / 24 h / 168 h`. |
 | `arrivals_lag_1h`, `_24h`, `_168h` | long | oui | Idem pour `arrivals`. |
+| `hour_date` | date | non | Date **UTC** de `hour_start` ; colonne de partitionnement. Pour le jour calendaire à New York, utiliser `hour_local`. |
 
 ## Règles
 

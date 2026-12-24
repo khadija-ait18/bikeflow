@@ -41,6 +41,9 @@ make help                     # liste des cibles
 make ps                       # état des conteneurs
 make logs S=kafka             # logs d'un service (sans S : tous)
 make test                     # pytest dans l'image Spark
+make bronze MONTH=202611      # CSV du mois → Delta Bronze (docs/lakehouse.md)
+make silver MONTH=202611      # Bronze → silver.trips + rejets + rapport qualité
+make vacuum                   # purge les versions Delta de plus de 7 jours
 make airflow-password         # mot de passe du compte admin Airflow (généré au démarrage)
 make down                     # tout arrêter (les volumes Kafka/Mongo/Postgres sont conservés)
 docker compose exec spark python mon_job.py      # lancer un job PySpark/Delta

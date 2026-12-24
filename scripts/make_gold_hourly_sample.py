@@ -81,6 +81,7 @@ def main(argv=None) -> int:
     pdf.to_parquet(args.out_dir / "gold_hourly_sample.parquet", index=False)
     csv = pdf.copy()
     csv["hour_start"] = csv["hour_start"].dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    csv["hour_date"] = csv["hour_date"].astype(str)
     csv.to_csv(args.out_dir / "gold_hourly_sample.csv", index=False)
 
     # 24 lignes (1 station, 1 jour) au format JSON du contrat

@@ -2,9 +2,14 @@
 DC       := docker compose
 PROFILES := streaming spark mongo airflow all
 S        ?=
+MONTH    ?=
+RETAIN_HOURS ?= 168
+FORCE    ?=
+TESTS    ?= tests
+SPARK_RUN := $(DC) --profile spark run --rm --no-deps spark
 
 .DEFAULT_GOAL := help
-.PHONY: help env-check dirs $(addprefix up-,$(PROFILES)) down logs ps build config smoke test airflow-password
+.PHONY: help env-check dirs $(addprefix up-,$(PROFILES)) down logs ps build config smoke test bronze silver vacuum month-check airflow-password
 
 help: ## Affiche cette aide
 	@echo "Cibles :"
@@ -40,7 +45,19 @@ smoke: env-check ## Smoke test des services démarrés (OK / KO / SKIP)
 	./scripts/smoke_test.sh
 
 test: env-check dirs ## Lance pytest dans l'image Spark (même environnement que les jobs)
-	$(DC) --profile spark run --rm --no-deps spark pytest -q -p no:cacheprovider tests
+	$(DC) --profile spark run --rm --no-deps spark pytest -q -p no:cacheprovider $(TESTS)
+
+month-check:
+	@echo "$(MONTH)" | grep -Eq '^20[0-9]{2}(0[1-9]|1[0-2])$$' || { echo "Préciser le mois : MONTH=AAAAMM (ex. MONTH=202611)"; exit 1; }
+
+bronze: env-check dirs month-check ## Charge un mois en Bronze (make bronze MONTH=202611)
+	$(SPARK_RUN) python -m lakehouse.bronze.ingest_trips --month $(MONTH)
+
+silver: env-check dirs month-check ## Construit silver.trips pour un mois (make silver MONTH=202611)
+	$(SPARK_RUN) python -m lakehouse.silver.build_trips --month $(MONTH)
+
+vacuum: env-check dirs ## Purge les anciennes versions Delta (make vacuum RETAIN_HOURS=168)
+	$(SPARK_RUN) python -m lakehouse.vacuum --retain-hours "$(RETAIN_HOURS)" $(if $(filter 1,$(FORCE)),--force)
 
 airflow-password: ## Affiche le mot de passe admin généré par Airflow
 	@$(DC) --profile airflow exec airflow cat /opt/airflow/simple_auth_manager_passwords.json.generated; echo

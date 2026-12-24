@@ -59,5 +59,6 @@ def build_hourly(trips: DataFrame, stations: DataFrame, start_utc: str, end_utc:
             g = g.withColumn(f"{k}_lag_{h}h", F.lag(k, h).over(w))
     g = (g.withColumn("hour_local", hour_local_iso())
           .withColumn("temperature", F.lit(None).cast("double"))
-          .withColumn("precipitation", F.lit(None).cast("double")))
+          .withColumn("precipitation", F.lit(None).cast("double"))
+          .withColumn("hour_date", F.to_date("hour_start")))
     return g.select([F.col(f.name).cast(f.dataType) for f in GOLD_HOURLY.fields])

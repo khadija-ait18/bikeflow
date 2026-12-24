@@ -217,7 +217,10 @@ environ 2 min.
 | `make build` | Reconstruit l'image Spark. |
 | `make config` | Valide la syntaxe de `docker-compose.yml`. |
 | `make smoke` | Lance `scripts/smoke_test.sh`. |
-| `make test` | Lance `pytest tests` dans un conteneur Spark **jetable** (`run --rm --no-deps`), donc dans le même environnement que les jobs. Pas besoin que le profil spark tourne. |
+| `make test` | Lance `pytest tests` dans un conteneur Spark **jetable** (`run --rm --no-deps`), donc dans le même environnement que les jobs. Pas besoin que le profil spark tourne. Une partie seulement : `make test TESTS=tests/test_vacuum.py`. |
+| `make bronze MONTH=AAAAMM` | Charge un mois de trajets en Delta Bronze, dans un conteneur Spark jetable (voir [`lakehouse.md`](lakehouse.md)). |
+| `make silver MONTH=AAAAMM` | Construit `silver.trips` pour ce mois, les rejets et le rapport qualité. |
+| `make vacuum` | Purge les anciennes versions des tables Bronze et Silver. `RETAIN_HOURS=168` par défaut ; moins exige `FORCE=1` (voir [`lakehouse.md`](lakehouse.md)). |
 | `make airflow-password` | Affiche le mot de passe du compte `admin` d'Airflow. |
 
 Pourquoi passer par `make` plutôt que par `docker compose up` directement ? Parce que `make`
