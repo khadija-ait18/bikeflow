@@ -16,7 +16,7 @@ Le dossier `contracts/` est la référence commune pour les formats échangés. 
 | `station.status.v1`  | topic Kafka          | M1                        | M4, M2 (Bronze)   | [Publié (PR #13)](station.status.v1/README.md) |
 | `silver.trips`       | table Delta (Silver) | M2                        | M2 (Gold), M3     | [Publié (PR #20 fusionnée)](silver.trips/README.md) |
 | `gold.hourly`        | table Delta (Gold)   | M2                        | M3, M4            | [Publié (PR #20 fusionnée)](gold.hourly/README.md) |
-| `gold.hourly.export` | dossier Parquet      | M2 (DAG Airflow, export)  | M4 (dashboard)    | [Proposé, à valider par M4](gold.hourly.export/README.md) |
+| `gold.hourly.export` | dossier Parquet      | M2 (DAG Airflow, export)  | M4 (dashboard)    | [Validé par M4 (26/12/2026)](gold.hourly.export/README.md) |
 | `gold.predictions`   | table Delta (Gold)   | M3                        | M3 (tournées), M4 | à écrire |
 | `gold.routes`        | table Delta (Gold)   | M3                        | M4                | à écrire |
 | `station_state`      | collection MongoDB   | M4                        | M4 (dashboard)    | [Publié (PR #26)](station_state/README.md) |
@@ -24,6 +24,8 @@ Le dossier `contracts/` est la référence commune pour les formats échangés. 
 | `rejected_events`    | collection MongoDB   | M4                        | M4 (diagnostic)   | [Publié (PR #26)](rejected_events/README.md) |
 
 ## Règle de jointure des stations
+
+**Statut : validé par M4 (26/12/2026).**
 
 Gold et MongoDB n'utilisent pas le même identifiant :
 

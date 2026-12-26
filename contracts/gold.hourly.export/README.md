@@ -1,6 +1,6 @@
 # Contrat `gold.hourly.export` — export Parquet de Gold pour le dashboard
 
-**Statut : proposé, à valider par M4.** Contrat documentaire : l'export sera implémenté au J5.
+**Statut : validé par M4 (26/12/2026).** Contrat documentaire : l'export sera implémenté au J5.
 
 | | |
 |---|---|

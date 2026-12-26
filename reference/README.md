@@ -50,6 +50,8 @@ même commande. Détail : [`docs/station_mapping.md`](../docs/station_mapping.md
 | `6517.08`, `6517.08_` | W 42 St & 6 Ave |
 | `6569.09`, `6569.09_` | W 35 St & 9 Ave |
 
+**Statut : validé par M4 (26/12/2026).**
+
 **Règle :** `trip_station_id` est la seule clé unique. `gbfs_station_id` et `gbfs_short_name` se
 répètent : il faut donc agréger Gold par `gbfs_station_id` **avant** de le joindre à MongoDB. Ne pas
 retirer le suffixe `_` soi-même : `5303.06` et `5303.06_` sont deux stations GBFS différentes. Règle
