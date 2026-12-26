@@ -43,6 +43,7 @@ make logs S=kafka             # logs d'un service (sans S : tous)
 make test                     # pytest dans l'image Spark
 make bronze MONTH=202611      # CSV du mois → Delta Bronze (docs/lakehouse.md)
 make silver MONTH=202611      # Bronze → silver.trips + rejets + rapport qualité
+make station-mapping MONTH=202611   # régénère les tables des stations (reference/)
 make vacuum                   # purge les versions Delta de plus de 7 jours
 make airflow-password         # mot de passe du compte admin Airflow (généré au démarrage)
 make down                     # tout arrêter (les volumes Kafka/Mongo/Postgres sont conservés)
@@ -89,8 +90,8 @@ Le détail des bibliothèques Python est dans `requirements.txt`.
 
 Données Citi Bike (Lyft Bikes and Scooters, LLC), utilisées selon le
 [Citi Bike Data License Agreement](https://citibikenyc.com/data-sharing-policy). Les données brutes ne sont pas versionnées
-(`scripts/download_trips.py` les télécharge). Seuls de petits agrégats de test figurent dans
-`contracts/samples/`. Projet académique non commercial, sans affiliation avec Lyft, Citigroup
+(`scripts/download_trips.py` les télécharge). Seuls de petits agrégats de test
+(`contracts/samples/`) et la table des stations (`reference/`) figurent dans le dépôt. Projet académique non commercial, sans affiliation avec Lyft, Citigroup
 ou Citi Bike, et non approuvé par eux.
 
 ## Conventions Git
@@ -101,5 +102,5 @@ ou Citi Bike, et non approuvé par eux.
 - Un changement de format de données passe d'abord par une PR sur `contracts/`.
 - **Ni données ni secrets dans git** : `data/`, `.env`, Parquet, CSV, `_delta_log`, checkpoints
   et logs sont ignorés (`.gitignore`). Seuls de petits fichiers fictifs sont permis dans
-  `contracts/` et `tests/fixtures/`.
+  `contracts/` et `tests/fixtures/`, plus la table `reference/station_mapping.csv`.
 - Horodatages en UTC partout.

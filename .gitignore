@@ -15,6 +15,8 @@ data/*
 !contracts/**/*.csv
 !contracts/samples/*.parquet
 !tests/fixtures/**/*.csv
+# table de référence des stations (< 1 Mo, voir reference/README.md)
+!reference/station_mapping.csv
 
 # --- Delta Lake / Spark ---------------------------------------------------
 _delta_log/

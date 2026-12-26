@@ -220,6 +220,7 @@ environ 2 min.
 | `make test` | Lance `pytest tests` dans un conteneur Spark **jetable** (`run --rm --no-deps`), donc dans le même environnement que les jobs. Pas besoin que le profil spark tourne. Une partie seulement : `make test TESTS=tests/test_vacuum.py`. |
 | `make bronze MONTH=AAAAMM` | Charge un mois de trajets en Delta Bronze, dans un conteneur Spark jetable (voir [`lakehouse.md`](lakehouse.md)). |
 | `make silver MONTH=AAAAMM` | Construit `silver.trips` pour ce mois, les rejets et le rapport qualité. |
+| `make station-mapping MONTH=AAAAMM` | Régénère `reference/station_mapping.csv` (versionnée, sans compte de trajets) et la table détaillée locale `data/reference/station_mapping_AAAAMM.csv` (voir [`reference/`](../reference/README.md)). |
 | `make vacuum` | Purge les anciennes versions des tables Bronze et Silver. `RETAIN_HOURS=168` par défaut ; moins exige `FORCE=1` (voir [`lakehouse.md`](lakehouse.md)). |
 | `make airflow-password` | Affiche le mot de passe du compte `admin` d'Airflow. |
 

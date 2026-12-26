@@ -14,8 +14,9 @@ from jsonschema import Draft202012Validator  # noqa: E402
 from pyspark.sql import functions as F  # noqa: E402
 
 from lakehouse.bronze.ingest_trips import ingest  # noqa: E402
+from lakehouse.gold.hourly_transform import build_hourly  # noqa: E402
 from lakehouse.jobs import (bronze_trips, month_arg, month_bounds_utc, raw_month_dir,  # noqa: E402
-                            reports_dir, silver_rejected, silver_trips)
+                            reports_dir, silver_rejected, silver_trips, spark_session)
 from lakehouse.schemas import BRONZE_TRIPS, RAW_TRIP_COLUMNS, SILVER_TRIPS  # noqa: E402
 from lakehouse.silver.build_trips import build  # noqa: E402
 
@@ -96,6 +97,41 @@ def test_month_bounds_follow_new_york():
     assert month_bounds_utc(NOV) == (datetime(2026, 11, 1, 4, tzinfo=timezone.utc),
                                      datetime(2026, 12, 1, 5, tzinfo=timezone.utc))
     assert month_bounds_utc("202612")[1] == datetime(2027, 1, 1, 5, tzinfo=timezone.utc)
+
+
+def test_common_session_forces_utc(spark):
+    key = "spark.sql.session.timeZone"
+    assert spark.conf.get(key) == "UTC"
+    # Le code commun impose UTC lui-même, sans compter sur spark-defaults.conf
+    spark.conf.set(key, "America/New_York")
+    try:
+        assert spark_session("test_utc").conf.get(key) == "UTC"
+    finally:
+        spark.conf.set(key, "UTC")
+
+
+@pytest.mark.parametrize("month,local_day,utc_day,utc_hour", [
+    (OCT, "2026-10-15", "2026-10-16", 3),   # heure d'été, UTC−4
+    (NOV, "2026-11-10", "2026-11-11", 4),   # heure d'hiver, UTC−5
+])
+def test_late_evening_trip_gets_utc_dates(spark, tmp_path, month, local_day, utc_day, utc_hour):
+    """Départ à 23 h 30 à New York : start_date (Silver) et hour_date (Gold) sont au lendemain."""
+    write_month(tmp_path, month, [
+        trip("4000000001", f"{local_day} 23:30:00.000", f"{local_day} 23:45:00.000")])
+    run(spark, tmp_path, month)
+    silver = load(spark, silver_trips(tmp_path))
+    # Instants comparés en secondes Unix : en texte, une session mal réglée masquerait son décalage
+    hour = int(datetime.fromisoformat(f"{utc_day}T{utc_hour:02d}:00:00+00:00").timestamp())
+    row = silver.select(F.unix_seconds("start_time"), F.col("start_date").cast("string")).first()
+    assert tuple(row) == (hour + 30 * 60, utc_day)
+
+    stations = spark.createDataFrame([("6131.10",)], "station_id string")
+    hourly = build_hourly(silver, stations, f"{local_day} 00:00:00", f"{utc_day} 23:00:00")
+    rows = (hourly.where("departures > 0")
+            .select(F.unix_seconds("hour_start"), F.col("hour_date").cast("string"),
+                    "hour_local", "departures").collect())
+    assert [tuple(r) for r in rows] == [
+        (hour, utc_day, f"{local_day}T23:00:00-0{utc_hour + 1}:00", 1)]
 
 
 @pytest.mark.parametrize("bad", ["202613", "2026-11", "", "202611' OR 1=1"])

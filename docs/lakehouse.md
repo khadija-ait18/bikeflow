@@ -101,6 +101,30 @@ sont partis en novembre.
 le mois entier. Chaque écriture Delta est atomique, mais `trips` et `trips_rejected` sont écrites
 l'une après l'autre : après une interruption, relancer le job les réaligne.
 
+### Fuseau horaire de la session : UTC
+
+`spark_session()` (`lakehouse/jobs.py`) fixe `spark.sql.session.timeZone` à `UTC`. Bronze, Silver,
+`make vacuum`, `make station-mapping`, l'échantillon Gold et les tests (`tests/conftest.py`) passent
+tous par cette fonction. Un nouveau job doit l'utiliser aussi, au lieu de `SparkSession.builder`.
+
+- **Pourquoi c'est nécessaire.** `to_date`, `date_trunc` et la lecture d'un horodatage en texte
+  dépendent du fuseau de la session. Avec une session à l'heure de New York, Silver enregistre un
+  `start_time` décalé de 4 ou 5 h, et Gold, à partir d'un Silver correct, met la date locale dans
+  `hour_date`. Aucune erreur ne s'affiche.
+- **Pourquoi dans le code.** `docker/spark/spark-defaults.conf` contient déjà ce réglage, mais il ne
+  vaut que dans notre image Docker. Le code l'impose partout, même si cette configuration change.
+- **Pourquoi UTC.** Aucune heure n'y est répétée ni sautée, et tous les contrats sont en UTC.
+  L'heure de New York n'intervient qu'à la conversion des CSV, à la borne des mois et dans
+  `hour_local`.
+
+| Départ à New York | `start_time` (UTC) | `start_date` | `hour_date` |
+|---|---|---|---|
+| 15/10/2026 23:30 (été, UTC−4) | 2026-10-16T03:30Z | 2026-10-16 | 2026-10-16 |
+| 10/11/2026 23:30 (hiver, UTC−5) | 2026-11-11T04:30Z | 2026-11-11 | 2026-11-11 |
+
+Ces deux cas sont testés. Pour une analyse par jour **local**, partir de `hour_local`, pas de
+`hour_date`.
+
 ## 5. Mesures sur novembre 2026 (M2-T07)
 
 Exécution réelle du 24/12/2026 dans le Codespace (4 cœurs, driver de 2 Go), chaque job lancé deux
@@ -192,5 +216,5 @@ conservés, un mois peut toujours être rechargé.
 
 `make test` ; la purge est couverte par `tests/test_vacuum.py`, les jobs par `tests/test_lakehouse_jobs.py`, sur un petit mois fictif :
 schéma Bronze, deux exécutions successives, règle de chaque rejet, trajet retiré d'une archive
-republiée, frontière entre octobre et novembre, conformité au contrat, échecs sans modification
+republiée, frontière entre octobre et novembre, session en UTC, départ à 23 h 30, conformité au contrat, échecs sans modification
 des tables.

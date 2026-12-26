@@ -9,7 +9,7 @@ TESTS    ?= tests
 SPARK_RUN := $(DC) --profile spark run --rm --no-deps spark
 
 .DEFAULT_GOAL := help
-.PHONY: help env-check dirs $(addprefix up-,$(PROFILES)) down logs ps build config smoke test bronze silver vacuum month-check airflow-password
+.PHONY: help env-check dirs $(addprefix up-,$(PROFILES)) down logs ps build config smoke test bronze silver vacuum station-mapping month-check airflow-password
 
 help: ## Affiche cette aide
 	@echo "Cibles :"
@@ -55,6 +55,9 @@ bronze: env-check dirs month-check ## Charge un mois en Bronze (make bronze MONT
 
 silver: env-check dirs month-check ## Construit silver.trips pour un mois (make silver MONTH=202611)
 	$(SPARK_RUN) python -m lakehouse.silver.build_trips --month $(MONTH)
+
+station-mapping: env-check dirs month-check ## Régénère les tables des stations, versionnée et locale (make station-mapping MONTH=202611)
+	$(SPARK_RUN) python scripts/make_station_mapping.py --month $(MONTH)
 
 vacuum: env-check dirs ## Purge les anciennes versions Delta (make vacuum RETAIN_HOURS=168)
 	$(SPARK_RUN) python -m lakehouse.vacuum --retain-hours "$(RETAIN_HOURS)" $(if $(filter 1,$(FORCE)),--force)

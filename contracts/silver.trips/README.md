@@ -44,7 +44,7 @@ En JSON (exemples, échanges) : horodatages ISO 8601 avec `Z`, `ingest_date` et 
   `6131.1` (et non `6131.10`), `5303.06_` (le suffixe `_` existe aussi dans GBFS), `JC013`,
   `HB101` (Jersey City / Hoboken), `SYS016` (atelier interne) sont gardés tels quels.
 - Le passage vers l'identifiant GBFS (`station_id` UUID, capacité, coordonnées officielles) se
-  fait avec la table de référence `data/reference/station_mapping_AAAAMM.parquet`.
+  fait avec la table de référence [`reference/station_mapping.csv`](../../reference/README.md).
 
 ## Fuseau horaire
 

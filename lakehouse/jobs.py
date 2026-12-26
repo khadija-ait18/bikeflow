@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 DATA_DIR = Path(os.environ.get("BIKEFLOW_DATA_DIR", Path(__file__).resolve().parents[1] / "data"))
 LOCAL_TZ = ZoneInfo("America/New_York")
+SESSION_TZ = "UTC"   # fuseau de toute session Spark du projet (docs/lakehouse.md, section 4)
 
 
 def raw_month_dir(data_dir: Path, month: str) -> Path:
@@ -52,9 +53,17 @@ def month_bounds_utc(month: str) -> tuple[datetime, datetime]:
     return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
 
 
-def spark_session(app_name: str):
+def spark_session(app_name: str, conf: dict[str, str] | None = None):
+    """Session Spark commune aux jobs et aux tests, toujours en UTC.
+
+    Le fuseau est fixé ici, et pas seulement dans spark-defaults.conf : `to_date`, `date_trunc` et
+    la lecture d'un horodatage en texte en dépendent, donc `start_time` et `hour_date` aussi.
+    """
     from pyspark.sql import SparkSession
-    spark = SparkSession.builder.appName(app_name).getOrCreate()
+    builder = SparkSession.builder.appName(app_name)
+    for key, value in {**(conf or {}), "spark.sql.session.timeZone": SESSION_TZ}.items():
+        builder = builder.config(key, value)
+    spark = builder.getOrCreate()
     spark.sparkContext.setLogLevel("ERROR")
     return spark
 
