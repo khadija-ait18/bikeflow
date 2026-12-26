@@ -1,0 +1,18 @@
+{
+  "rejection_id": "55314168c93af3aa73410dbfa7f5e4da3636850ca103663269be00a88bfb8fa8",
+  "event_id": "TEST-C",
+  "raw_payload": "{\"event_id\":\"TEST-C\"}",
+  "payload_truncated": false,
+  "errors": [
+    {
+      "code": "MISSING_FIELD",
+      "field": "capacity",
+      "message": "Champ obligatoire absent : capacity"
+    }
+  ],
+  "rejected_at": "2026-12-21T09:08:01Z",
+  "topic": "station.status.v1",
+  "partition": 0,
+  "offset": 6,
+  "schema_version": 1
+}
