@@ -4,8 +4,10 @@
 
 | | |
 |---|---|
-| Fichiers | `data/reference/station_mapping_AAAAMM.parquet` et `.csv` (non versionnés : `data/` est ignoré) |
-| Produits par | `notebooks/02_profilage_trips.ipynb` (section 11) |
+| Table versionnée | [`reference/station_mapping.csv`](../reference/README.md) : identifiants et attributs GBFS, sans compte de trajets ; mois actuel : 202611 |
+| Table locale | `data/reference/station_mapping_AAAAMM.csv` : toutes les colonnes ci-dessous, ignorée par git |
+| Produites par | `make station-mapping MONTH=AAAAMM` (`scripts/make_station_mapping.py`, logique reprise du notebook 02, section 11) |
+| Lecture | `lakehouse.stations.read_station_mapping()` (versionnée) ou `read_station_mapping(local_station_mapping(DATA_DIR, "202611"))` (locale) ; les identifiants restent en texte |
 | Entrées | trajets du mois `AAAAMM` + instantané `data/raw/gbfs/station_information_latest.json` (`scripts/download_gbfs.py`) |
 | Granularité | une ligne par identifiant de station vu dans les trajets du mois (départ ou arrivée) |
 | Clé | `trip_station_id` |
@@ -19,6 +21,11 @@ des trajets de novembre 2026 : **0** égal à un `station_id`, **2 433** égaux 
 `station.status.v1` de M1) s'obtient par cette table.
 
 ## Colonnes
+
+La table versionnée ne contient que `trip_station_id`, `match_method`, `gbfs_station_id`,
+`gbfs_short_name`, `gbfs_name`, `gbfs_lat`, `gbfs_lon`, `gbfs_capacity`, `source_month` et
+`gbfs_last_updated`. Tout ce qui est calculé à partir des trajets reste dans la table locale : le
+dépôt est public et les données de trajets ne sont pas redistribuées.
 
 | Colonne | Sens |
 |---|---|
@@ -81,5 +88,7 @@ historique dans Gold — c'est le choix par défaut — ou les fusionner avec la
 - Un seul instantané GBFS, postérieur d'un mois aux trajets : pour l'historique, conserver un
   instantané daté par mois (le script les horodate déjà) et apparier chaque mois à l'instantané
   le plus proche.
+- Le fichier versionné ne contient qu'un mois : `make station-mapping` le remplace, et git garde les
+  versions précédentes.
 - La table est recalculée à chaque mois ; Gold ne dépend que de `trip_station_id`, la table sert
   à enrichir (capacité, UUID, coordonnées).
