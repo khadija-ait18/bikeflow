@@ -94,7 +94,7 @@ Le mois est un paramètre du DAG, ce qui permet de reprendre un mois passé. L'a
 - Une seule exécution du DAG à la fois, pour éviter deux écritures concurrentes et la saturation mémoire.
 - Le téléchargement passe par un fichier `.part`, renommé seulement si la taille reçue est correcte (déjà en place). Les exports suivront le même principe.
 - Un contrôle de qualité bloquant arrête le DAG **avant** Gold : les consommateurs gardent la dernière version valide.
-- L'historique Delta permet de revenir à une version antérieure tant que `VACUUM` ne l'a pas supprimée. Durée de conservation à fixer selon l'espace disque.
+- L'historique Delta permet de revenir à une version antérieure tant que `VACUUM` ne l'a pas supprimée. Conservation : 7 jours par défaut, purge manuelle par `make vacuum` ([`lakehouse.md`](lakehouse.md), section 6).
 
 ### 3.5 Reproductibilité
 
@@ -254,25 +254,25 @@ Règles communes :
 | Test | Exigences | Vérification | Résultat attendu | État |
 |---|---|---|---|---|
 | M2-T01 | EF01 | `download_trips.py 202611`, lecture du manifeste | 4 CSV, 3 729 718 lignes, SHA-256 enregistrés | Vérifié |
-| M2-T02 | EF02 | Compter Bronze et comparer au manifeste | Égalité, 13 colonnes en texte | J2 |
+| M2-T02 | EF02 | Compter Bronze et comparer au manifeste | Égalité, 13 colonnes en texte | **Vérifié** le 24/12/2026 : 3 729 718 = 3 729 718 ; contrôle intégré au job, schéma testé |
 | M2-T03 | EF04, contrats | `make test` (`test_contracts_m2.py`) | Exemples valides acceptés, invalides rejetés, schéma Spark aligné | Tests écrits, PR #20 |
 | M2-T04 | EF05 | `make test` (`test_quality_issues.py`) | Codes attendus, y compris pour les valeurs nulles | Tests écrits, PR #20 |
-| M2-T05 | EF05, EF12 | Rapport de novembre 2026 | 824 rejets, 3 728 894 conformes, équation du 5.3 respectée | Règles mesurées ; job au J2 |
+| M2-T05 | EF05, EF12 | Rapport de novembre 2026 | 824 rejets, 3 728 894 conformes, équation du 5.3 respectée | **Vérifié** le 24/12/2026 par le job : 824 rejets, 3 728 894 lignes écrites, 0 doublon, équation respectée |
 | M2-T06 | ET01, ET03 | `make test` (`test_delta_io.py`) : deux `MERGE` du même lot | Même nombre de lignes | Tests écrits, PR #20 (10 000 lignes) |
-| M2-T07 | ET03 | Charger deux fois un mois complet, comparer comptes et valeurs hors `ingest_date` | Aucune différence en Bronze, Silver, quarantaine et Gold | J2 |
-| M2-T08 | ET04 | Test unitaire sur le 1ᵉʳ novembre et sur un changement d'heure de mars | 0 durée négative, `hour_local` correct | Mesuré en novembre ; test à écrire, mars à vérifier |
-| M2-T09 | EF07 | Compter Gold ; comparer la somme des départs à Silver | Stations × heures, clé unique, totaux égaux sur le périmètre | J2 |
+| M2-T07 | ET03 | Charger deux fois un mois complet, comparer comptes et valeurs hors `ingest_date` | Aucune différence en Bronze, Silver, quarantaine et Gold | **Partiel** : vérifié le 24/12/2026 pour Bronze, Silver et quarantaine (mêmes comptes, mêmes empreintes de valeurs) ; Gold à faire |
+| M2-T08 | ET04 | Test unitaire sur le 1ᵉʳ novembre et sur un changement d'heure de mars | 0 durée négative, `hour_local` correct | **Partiel** : conversion UTC du 1ᵉʳ novembre testée (`test_lakehouse_jobs.py`) ; `hour_local` ce jour-là et mars à tester |
+| M2-T09 | EF07 | Compter Gold ; comparer la somme des départs à Silver | Stations × heures, clé unique, totaux égaux sur le périmètre | À faire avec le job Gold |
 | M2-T10 | EF08 | Recalcul indépendant des décalages, y compris à la jonction de deux mois | Égalité ; nul seulement avant le début de l'historique | Vérifié sur l'échantillon ; jonction à tester |
-| M2-T11 | EF09 | Test avec une averse fictive horodatée `h + 1 h` | Cumul affecté à l'heure `h` | J2 |
+| M2-T11 | EF09 | Test avec une averse fictive horodatée `h + 1 h` | Cumul affecté à l'heure `h` | À faire avec la jointure météo |
 | M2-T12 | EF06 | Recalculer la table de correspondance | 99,39 % pour novembre avec le même instantané GBFS | Mesuré |
 | M2-T13 | EF10 | Lire l'export avec pandas, sans Spark | Schéma et nombre de lignes identiques à Gold | À planifier |
 | M2-T14 | EF11, ET05 | Interrompre chaque tâche du DAG puis relancer | Résultat identique à une exécution sans panne | À planifier |
 | M2-T15 | EF11 | Injecter plus de 1 % de lignes invalides | DAG arrêté avant Gold, ancienne version lisible | À planifier |
 | M2-T16 | ET06 | Clone neuf, puis `make up-spark`, `make smoke`, `make test` | Aucun échec | À rejouer sur `main` |
-| M2-T17 | ET07 | Mesurer durée, pic mémoire et tailles Delta sur un mois | Pas d'`OOMKilled` ; valeurs reportées en section 4 | J2 |
+| M2-T17 | ET07 | Mesurer durée, pic mémoire et tailles Delta sur un mois | Pas d'`OOMKilled` ; valeurs reportées dans [`lakehouse.md`](lakehouse.md) | **Partiel** : Bronze 41 à 43 s, 197,5 Mo ; Silver 251 à 289 s, 171,5 Mo ; pic 2,80 Gio sur 4, aucun `OOMKilled`. Gold à mesurer |
 | M2-T18 | ET08 | `git ls-files` comparé aux exclusions du 6.4 | Aucun fichier brut ni secret | À chaque PR |
 
-Les préfixes « M2- » sont omis dans la colonne Exigences. Selon la PR #20 (fusionnée), ses 56 tests passent ; ils ne couvrent pas encore les jobs du J2.
+Les préfixes « M2- » sont omis dans la colonne Exigences. « Partiel » : une partie de l'exigence reste à vérifier. Les jobs Bronze et Silver sont couverts par `tests/test_lakehouse_jobs.py` ; mesures détaillées dans [`lakehouse.md`](lakehouse.md), section 5.
 
 ## 9. Risques et limites
 
@@ -292,12 +292,12 @@ Les préfixes « M2- » sont omis dans la colonne Exigences. Selon la PR #20 (fu
 
 | Point | Proposition de M2 | Avec qui |
 |---|---|---|
-| Mois de référence commun (janvier 2025 pour M1, novembre 2026 pour M2) | Novembre 2026, mieux apparié à GBFS | M1, M3 |
+| Mois de référence commun (janvier 2025 pour M1, novembre 2026 pour M2) | **Décision retenue :** novembre 2026, mieux apparié à GBFS. Janvier 2025 reste la période de comparaison. | M1, M3 |
 | Nombre de mois d'historique | À fixer après mesure des tailles Delta | M3 |
-| Définition de H+1 : heure commençant à `t + 1` (`problem_statement.md`) ou `[t, t + 1 h[` (PR #17) | Retenir `[t, t + 1 h[` : le décalage à 1 h est alors connu à la décision. Avec l'autre définition, il ne l'est pas. | M3 |
+| Définition de H+1 | **Décision retenue :** `[t, t + 1 h[`, `t` étant l'heure de décision. Le décalage à 1 h est alors connu à la décision. | M3 |
 | Lecture de Gold par le tableau de bord | Export Parquet | M4 |
 | Noms, coordonnées et capacités demandés par M4 | Table de correspondance exportée | M4 |
-| Contrats à aligner sur 3.1 et 3.2 | Ajouter `start_date` à `silver.trips` et `hour_date` à `gold.hourly`, corriger leur partitionnement (« aucun au J1 ») et la mention « append-only » de `lakehouse/bronze/README.md` | M2, M3, M4 |
+| Contrats à aligner sur 3.1 et 3.2 | **Fait au J2 :** `start_date` ajouté à `silver.trips`, `hour_date` à `gold.hourly`, partitionnement et `lakehouse/bronze/README.md` corrigés | M2, M3, M4 |
 | Seuil de rejet de 1 % et trajets de plus de 24 h | Confirmer au J2 | M3 |
 | 7 stations publiques sans correspondance | Garder l'identifiant historique | M3 |
 | Flux Kafka vers Bronze, annoncé dans `contracts/README.md` | À confirmer ou à retirer | M1, M4 |

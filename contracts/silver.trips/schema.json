@@ -9,7 +9,7 @@
     "trip_id", "rideable_type", "start_time", "end_time",
     "start_station_id", "end_station_id",
     "start_lat", "start_lng", "end_lat", "end_lng",
-    "member_casual", "duration_s", "ingest_date"
+    "member_casual", "duration_s", "ingest_date", "start_date"
   ],
   "properties": {
     "$comment": {"type": "string", "description": "Réservé aux exemples (explication), absent de la table."},
@@ -36,6 +36,10 @@
     },
     "ingest_date": {
       "description": "Date (UTC) du chargement Silver qui a écrit la ligne.",
+      "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "start_date": {
+      "description": "Date UTC de start_time. Colonne de partitionnement de la table.",
       "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
     }
   },

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Échantillon gold.hourly pour M3 : 5 stations × 14 jours, calculé sur de VRAIS trajets.
 
-À lancer dans le conteneur Spark, après download_trips.py et le notebook 02 (table de
-correspondance des stations) :
+À lancer dans le conteneur Spark, après download_trips.py. Les départs par
+station viennent de la table locale data/reference/station_mapping_AAAAMM.csv (make station-mapping) :
     docker compose exec spark python scripts/make_gold_hourly_sample.py --month 202611
 
 Étapes : CSV → to_silver() → lignes conformes → build_hourly() sur tout le mois (grille
@@ -23,10 +23,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import pandas as pd  # noqa: E402
-from pyspark.sql import SparkSession, functions as F  # noqa: E402
+from pyspark.sql import functions as F  # noqa: E402
 
 from lakehouse.gold.hourly_transform import build_hourly  # noqa: E402
+from lakehouse.jobs import spark_session  # noqa: E402
 from lakehouse.silver.trips_transform import quality_issues, read_raw_csv, to_silver  # noqa: E402
+from lakehouse.stations import local_station_mapping, read_station_mapping  # noqa: E402
 
 DATA = Path(os.environ.get("BIKEFLOW_DATA_DIR", ROOT / "data"))
 RANKS = (1, 10, 100, 500, 1000)
@@ -43,14 +45,17 @@ def main(argv=None) -> int:
     p.add_argument("--out-dir", type=Path, default=ROOT / "contracts" / "samples")
     args = p.parse_args(argv)
 
-    spark = SparkSession.builder.appName("gold_hourly_sample").getOrCreate()
-    spark.sparkContext.setLogLevel("ERROR")
+    mapping_file = local_station_mapping(DATA, args.month)
+    if not mapping_file.is_file():
+        raise SystemExit(f"{mapping_file} absent : lancer make station-mapping MONTH={args.month}")
+    mapping = read_station_mapping(mapping_file)
+
+    spark = spark_session("gold_hourly_sample")
 
     raw = read_raw_csv(spark, str(DATA / "raw" / "trips" / args.month / "csv" / "*.csv"))
     silver = to_silver(raw, date.today())
     ok = silver.where(F.size(quality_issues(F.col("*"))) == 0).cache()
 
-    mapping = pd.read_parquet(DATA / "reference" / f"station_mapping_{args.month}.parquet")
     eligible = mapping[(mapping["station_kind"] == "nyc") & (mapping["match_method"] == "short_name")]
     ranked = eligible.sort_values(["n_departures", "trip_station_id"], ascending=[False, True]).reset_index(drop=True)
     chosen = ranked.iloc[[r - 1 for r in RANKS]]
@@ -81,6 +86,7 @@ def main(argv=None) -> int:
     pdf.to_parquet(args.out_dir / "gold_hourly_sample.parquet", index=False)
     csv = pdf.copy()
     csv["hour_start"] = csv["hour_start"].dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    csv["hour_date"] = csv["hour_date"].astype(str)
     csv.to_csv(args.out_dir / "gold_hourly_sample.csv", index=False)
 
     # 24 lignes (1 station, 1 jour) au format JSON du contrat
