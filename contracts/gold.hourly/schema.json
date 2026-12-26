@@ -9,7 +9,8 @@
     "station_id", "hour_start", "hour_local", "departures", "arrivals",
     "temperature", "precipitation",
     "departures_lag_1h", "departures_lag_24h", "departures_lag_168h",
-    "arrivals_lag_1h", "arrivals_lag_24h", "arrivals_lag_168h"
+    "arrivals_lag_1h", "arrivals_lag_24h", "arrivals_lag_168h",
+    "hour_date"
   ],
   "properties": {
     "$comment": {"type": "string", "description": "Réservé aux exemples (explication), absent de la table."},
@@ -40,7 +41,11 @@
     "departures_lag_168h": {"$ref": "#/$defs/lag"},
     "arrivals_lag_1h": {"$ref": "#/$defs/lag"},
     "arrivals_lag_24h": {"$ref": "#/$defs/lag"},
-    "arrivals_lag_168h": {"$ref": "#/$defs/lag"}
+    "arrivals_lag_168h": {"$ref": "#/$defs/lag"},
+    "hour_date": {
+      "description": "Date UTC de hour_start. Colonne de partitionnement de la table.",
+      "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    }
   },
   "$defs": {
     "lag": {

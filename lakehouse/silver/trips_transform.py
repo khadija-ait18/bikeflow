@@ -1,10 +1,12 @@
 """Transformation CSV Citi Bike → schéma silver.trips (fonctions pures, sans écriture).
 
-Utilisée par le profilage (J1), le test Delta et l'échantillon gold.hourly ; le job Silver
-complet (lecture Bronze, quarantaine, MERGE) arrive au J2. Règles : contracts/silver.trips/README.md.
+Utilisée par le job Silver (lakehouse/silver/build_trips.py), le profilage (J1), le test Delta et
+l'échantillon gold.hourly. Règles : contracts/silver.trips/README.md.
 Propriétaire : M2.
 """
 from __future__ import annotations
+
+from collections.abc import Sequence
 
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
@@ -18,6 +20,9 @@ MEMBER_CASUAL = ("member", "casual")
 # Emprise large (NYC + Jersey City + Hoboken) : au-delà, coordonnée considérée invalide.
 LAT_RANGE = (40.4, 41.1)
 LNG_RANGE = (-74.4, -73.6)
+# Codes de quality_issues(), dans l'ordre du contrat (rapport qualité : 0 affiché si aucun rejet)
+QUALITY_RULES = ("TRIP_ID_NULL", "TIME_NULL", "DURATION_NEGATIVE", "DURATION_GT_24H",
+                 "RIDEABLE_TYPE_INVALID", "MEMBER_CASUAL_INVALID", "COORD_OUT_OF_RANGE")
 
 
 def read_raw_csv(spark, path: str) -> DataFrame:
@@ -50,12 +55,13 @@ def _is_ambiguous_local(local_txt: Column) -> Column:
     return F.from_utc_timestamp(utc + F.expr("INTERVAL 1 HOUR"), LOCAL_TZ) == F.to_timestamp(local_txt)
 
 
-def to_silver(raw: DataFrame, ingest_date) -> DataFrame:
+def to_silver(raw: DataFrame, ingest_date, keep: Sequence[str] = ()) -> DataFrame:
     """Typage et normalisation vers silver.trips. Ne filtre rien (voir `quality_issues`).
 
     Correction DST : si l'arrivée tombe dans l'heure répétée et précède le départ, elle
     appartient au second passage (EST) → +1 h. Un trajet entièrement dans le second passage
     reste décalé d'une heure (indétectable) : limite documentée.
+    `keep` : colonnes de `raw` à conserver en plus (ex. ligne brute pour la quarantaine).
     """
     start = local_to_utc(F.col("started_at"))
     end0 = local_to_utc(F.col("ended_at"))
@@ -72,12 +78,14 @@ def to_silver(raw: DataFrame, ingest_date) -> DataFrame:
         normalize_station_id(F.col("end_station_id")).alias("end_station_id"),
         *[F.col(c).cast("double").alias(c) for c in ("start_lat", "start_lng", "end_lat", "end_lng")],
         F.trim("member_casual").alias("member_casual"),
+        *keep,
     )
     out = out.withColumn(
         "duration_s",
         F.round((F.unix_millis("end_time") - F.unix_millis("start_time")) / 1000).cast("long"),
-    ).withColumn("ingest_date", F.lit(ingest_date).cast("date"))
-    return out.select([f.name for f in SILVER_TRIPS.fields])
+    ).withColumn("ingest_date", F.lit(ingest_date).cast("date")
+    ).withColumn("start_date", F.to_date("start_time"))   # date UTC (session Spark en UTC)
+    return out.select([f.name for f in SILVER_TRIPS.fields] + list(keep))
 
 
 def quality_issues(df: DataFrame) -> Column:
@@ -104,5 +112,6 @@ def quality_issues(df: DataFrame) -> Column:
         ("MEMBER_CASUAL_INVALID", not_in_enum("member_casual", MEMBER_CASUAL)),
         ("COORD_OUT_OF_RANGE", coord_bad("start_lat", "start_lng") | coord_bad("end_lat", "end_lng")),
     ]
+    assert tuple(name for name, _ in rules) == QUALITY_RULES
     return F.filter(F.array(*[F.when(cond, F.lit(name)) for name, cond in rules]),
                     lambda x: x.isNotNull())

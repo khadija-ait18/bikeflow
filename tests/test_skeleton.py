@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DIRS = [
     "contracts", "ingestion", "replay", "lakehouse", "lakehouse/bronze", "lakehouse/silver",
     "lakehouse/gold", "ml", "optimization", "streaming", "dashboard", "airflow/dags",
-    "tests", "docs", "notebooks", "scripts", "data",
+    "tests", "docs", "notebooks", "scripts", "data", "reference",
 ]
 
 

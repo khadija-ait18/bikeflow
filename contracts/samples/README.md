@@ -24,7 +24,7 @@
   jours anormalement creux (12 et 13 nov. : 80 600 et 72 394 trajets sur tout le réseau, contre
   une médiane de 134 000 ; cause non vérifiée, la météo le dira).
 - **Régénérer** : `docker compose exec spark python scripts/make_gold_hourly_sample.py`
-  (nécessite les CSV du mois et `data/reference/station_mapping_202611.parquet`).
+  (nécessite les CSV du mois et `data/reference/station_mapping_202611.csv`, produit par `make station-mapping MONTH=202611`).
 - Agrégats horaires par station : aucune donnée personnelle (loi 09-08).
 
 ## Source et licence
