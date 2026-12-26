@@ -26,6 +26,35 @@ def test_versioned_file_is_small_and_consistent():
     assert m["trip_station_id"].str.fullmatch(r"\d{4}\.\d0").any()
 
 
+def test_mapping_cardinality():
+    """Un identifiant historique → au plus une station GBFS ; l'inverse n'est pas garanti."""
+    m = read_station_mapping()
+    assert m["trip_station_id"].is_unique
+    matched = m[m["match_method"].notna()]
+    assert matched["gbfs_station_id"].notna().all()
+    assert m.loc[m["match_method"].isna(), "gbfs_station_id"].isna().all()
+    # côté GBFS, station_id et short_name se correspondent un à un
+    assert (matched.groupby("gbfs_station_id")["gbfs_short_name"].nunique() == 1).all()
+    assert (matched.groupby("gbfs_short_name")["gbfs_station_id"].nunique() == 1).all()
+    # station GBFS partagée : un seul identifiant exact, les autres viennent du repli par nom
+    shared = matched[matched["gbfs_station_id"].duplicated(keep=False)]
+    exact = shared["match_method"].eq("short_name").groupby(shared["gbfs_station_id"]).sum()
+    assert (exact == 1).all()
+
+
+def test_join_rule_gives_one_row_per_station():
+    """Règle de contracts/README.md : agréger par station GBFS avant de joindre MongoDB."""
+    m = read_station_mapping()
+    gold = m[["trip_station_id"]].rename(columns={"trip_station_id": "station_id"}).assign(departures=1)
+    g = gold.merge(m, left_on="station_id", right_on="trip_station_id", how="left", validate="many_to_one")
+    assert len(g) == len(gold)
+    g["station_key"] = g["gbfs_station_id"].fillna(g["station_id"])
+    by_station = g.groupby("station_key", as_index=False)["departures"].sum()
+    # ni doublon ni perte : une ligne par station GBFS ou identifiant sans correspondance
+    assert len(by_station) == m["gbfs_station_id"].nunique() + m["gbfs_station_id"].isna().sum()
+    assert by_station["departures"].sum() == len(gold)
+
+
 @pytest.mark.parametrize("station_id,kind", [
     ("6131.10", "nyc"), ("5303.06_", "nyc"), ("JC013", "jersey_city"), ("HB101", "hoboken"),
     ("SYS016", "internal"), ("Shop Morgan", "internal"), ("1234.56", "internal")])

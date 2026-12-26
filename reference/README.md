@@ -33,6 +33,39 @@ Les colonnes `gbfs_*` sont vides quand `match_method` l'est. Les comptes de traj
 mesures restent dans `data/reference/station_mapping_AAAAMM.csv`, ignoré par git et produit par la
 même commande. Détail : [`docs/station_mapping.md`](../docs/station_mapping.md).
 
+### Cardinalité et règle de jointure
+
+| Mesure (novembre 2026) | Valeur |
+|---|---|
+| Identifiants historiques (`trip_station_id`), tous uniques | 2 448 |
+| … avec une station GBFS | 2 436 (2 433 par `short_name`, 3 par `name`) |
+| … sans correspondance | 12 (7 stations publiques, 5 internes absentes de Gold) |
+| Stations GBFS distinctes | 2 433 |
+| Identifiant historique → plusieurs stations GBFS | **0** |
+| Station GBFS ← plusieurs identifiants historiques | **3**, avec 2 identifiants chacune |
+
+| Identifiants historiques | Station GBFS |
+|---|---|
+| `5308.04`, `5308.04_` | Metropolitan Ave & Bedford Ave |
+| `6517.08`, `6517.08_` | W 42 St & 6 Ave |
+| `6569.09`, `6569.09_` | W 35 St & 9 Ave |
+
+**Règle :** `trip_station_id` est la seule clé unique. `gbfs_station_id` et `gbfs_short_name` se
+répètent : il faut donc agréger Gold par `gbfs_station_id` **avant** de le joindre à MongoDB. Ne pas
+retirer le suffixe `_` soi-même : `5303.06` et `5303.06_` sont deux stations GBFS différentes. Règle
+complète : [`contracts/README.md`](../contracts/README.md#règle-de-jointure-des-stations).
+
+```python
+m = read_station_mapping()[["trip_station_id", "gbfs_station_id"]]
+g = gold.merge(m, left_on="station_id", right_on="trip_station_id", how="left", validate="many_to_one")
+# sans correspondance : garder l'identifiant historique (groupby supprimerait les clés nulles)
+g["station_key"] = g["gbfs_station_id"].fillna(g["station_id"])
+par_station = g.groupby(["station_key", "hour_start"], as_index=False)[["departures", "arrivals"]].sum()
+# puis joindre station_state (une seule source) sur station_key = station_id
+```
+
+`tests/test_station_mapping.py` vérifie ces unicités à chaque régénération de la table.
+
 ### Lire le fichier
 
 Lire les identifiants **en texte** : comme nombre, `6131.10` devient `6131.1` et la jointure échoue.
