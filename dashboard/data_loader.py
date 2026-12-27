@@ -1,11 +1,19 @@
 
 """Chargement des données historiques pour le dashboard BikeFlow."""
 
+import json
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
 
-import json
+
+GOLD_SCHEMA_PATH = (
+    Path(__file__).resolve().parents[1]
+    / "contracts"
+    / "gold.hourly"
+    / "schema.json"
+)
 
 
 def load_gold_hourly(file_path: str | Path) -> pd.DataFrame:
@@ -19,15 +27,6 @@ def load_gold_hourly(file_path: str | Path) -> pd.DataFrame:
         )
 
     return pd.read_parquet(path, engine="pyarrow")
-
-
-
-GOLD_SCHEMA_PATH = (
-    Path(__file__).resolve().parents[1]
-    / "contracts"
-    / "gold.hourly"
-    / "schema.json"
-)
 
 
 def validate_gold_columns(df: pd.DataFrame) -> None:
@@ -51,12 +50,14 @@ def validate_gold_values(df: pd.DataFrame) -> None:
 
     validate_gold_columns(df)
 
+    # Vérification des valeurs obligatoires
     required_fields = [
         "station_id",
         "hour_start",
         "hour_local",
         "departures",
         "arrivals",
+        "hour_date",
     ]
 
     for column in required_fields:
@@ -65,6 +66,7 @@ def validate_gold_values(df: pd.DataFrame) -> None:
                 f"Valeurs nulles interdites : {column}"
             )
 
+    # Vérification des identifiants des stations
     if not df["station_id"].map(
         lambda value: isinstance(value, str) and bool(value.strip())
     ).all():
@@ -72,6 +74,7 @@ def validate_gold_values(df: pd.DataFrame) -> None:
             "station_id doit être une chaîne non vide"
         )
 
+    # Vérification du fuseau horaire UTC
     dtype = df["hour_start"].dtype
 
     if (
@@ -82,6 +85,23 @@ def validate_gold_values(df: pd.DataFrame) -> None:
             "hour_start doit être un timestamp UTC"
         )
 
+    # Vérification du type de la colonne hour_date
+    if not df["hour_date"].map(
+        lambda value: type(value) is date
+    ).all():
+        raise ValueError(
+            "hour_date doit contenir des dates"
+        )
+
+    # Vérification de la cohérence avec la date UTC
+    if not df["hour_date"].eq(
+        df["hour_start"].dt.date
+    ).all():
+        raise ValueError(
+            "hour_date doit correspondre à la date UTC de hour_start"
+        )
+
+    # Vérification des nombres de départs et d'arrivées
     for column in ["departures", "arrivals"]:
         if not pd.api.types.is_integer_dtype(df[column]):
             raise ValueError(
@@ -118,4 +138,3 @@ def load_validated_gold_hourly(
     validate_gold_keys(df)
 
     return df
-
