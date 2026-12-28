@@ -14,10 +14,12 @@ Cette contribution comprend :
 
 - Le chargement des données Gold au format Parquet.
 - La validation des colonnes et des valeurs essentielles.
-- La vérification des horodatages UTC.
+- La vérification des horodatages UTC et de leur granularité horaire.
 - La validation de la colonne de partitionnement `hour_date`.
 - La correspondance entre les identifiants historiques et GBFS.
 - L'agrégation des données historiques par station et par heure.
+- La détection des contradictions météorologiques avant agrégation.
+- L'optimisation de l'agrégation avec les opérations natives de Pandas.
 - Les tests unitaires et d'intégration sur les données disponibles.
 
 ## 2. Organisation des fichiers
@@ -55,7 +57,7 @@ Les contrôles portent notamment sur :
 
 - Les valeurs nulles des champs essentiels.
 - Les identifiants de station textuels et non vides.
-- Les horodatages `hour_start` en UTC.
+- Les horodatages `hour_start` en UTC et alignés sur une heure entière.
 - Le type et la cohérence UTC de `hour_date`.
 - Les nombres de départs et d'arrivées entiers et non négatifs.
 - L'unicité de la clé `(station_id, hour_start)`.
@@ -63,17 +65,24 @@ Les contrôles portent notamment sur :
 Ces contrôles ciblent les besoins du dashboard et ne remplacent
 pas une validation exhaustive du contrat Gold.
 
+Les horodatages non alignés sur une heure entière sont rejetés,
+sans correction automatique, afin de préserver la granularité
+et l'intégrité des clés d'agrégation.
+
+Le rejet des colonnes supplémentaires et la validation
+des valeurs négatives des lags restent à compléter.
+
 ### `station_mapping.py`
 
 Module responsable de la correspondance entre les stations
 historiques et les stations GBFS.
 
-| Fonction                     | Responsabilité                                              |
-| ---------------------------- | ----------------------------------------------------------- |
-| `load_station_mapping()`     | Charger la table officielle M2                              |
-| `validate_station_mapping()` | Vérifier les propriétés nécessaires à la jointure           |
-| `map_gold_stations()`        | Associer les identifiants historiques aux identifiants GBFS |
-| `aggregate_gold_stations()`  | Agréger les données par station et par heure                |
+| Fonction                     | Responsabilité                                                               |
+| ---------------------------- | ---------------------------------------------------------------------------- |
+| `load_station_mapping()`     | Charger la table officielle M2                                               |
+| `validate_station_mapping()` | Vérifier les propriétés nécessaires à la jointure                            |
+| `map_gold_stations()`        | Associer les identifiants historiques aux identifiants GBFS                  |
+| `aggregate_gold_stations()`  | Contrôler la cohérence météo et agréger les données par station et par heure |
 
 Le module réutilise la fonction `read_station_mapping()`
 fournie par M2 dans `lakehouse/stations.py`.
@@ -129,6 +138,10 @@ Deux colonnes internes au dashboard sont introduites :
 
 Ces colonnes ne modifient pas le contrat Gold partagé.
 
+La présence de `has_gbfs_mapping` dans la clé d'agrégation
+permet de distinguer les identifiants historiques non associés
+des identifiants GBFS, même en cas de collision textuelle.
+
 ## 5. Règles d'agrégation
 
 Le regroupement est réalisé selon la clé :
@@ -137,29 +150,80 @@ Le regroupement est réalisé selon la clé :
 (station_key, has_gbfs_mapping, hour_start)
 ```
 
-| Donnée                        | Traitement                         |
-| ----------------------------- | ---------------------------------- |
-| `departures`                  | Somme                              |
-| `arrivals`                    | Somme                              |
-| Lags de départs et d'arrivées | Somme des valeurs disponibles      |
-| Lags entièrement nuls         | Conservation de NULL               |
-| `temperature`                 | Première valeur non nulle          |
-| `precipitation`               | Première valeur non nulle          |
-| `hour_local`                  | Conservation de la première valeur |
-| `hour_date`                   | Conservation de la première valeur |
+| Donnée                        | Traitement                                            |
+| ----------------------------- | ----------------------------------------------------- |
+| `departures`                  | Somme                                                 |
+| `arrivals`                    | Somme                                                 |
+| Lags de départs et d'arrivées | Somme des valeurs disponibles                         |
+| Lags entièrement nuls         | Conservation de NULL                                  |
+| `temperature`                 | Première valeur non nulle après contrôle de cohérence |
+| `precipitation`               | Première valeur non nulle après contrôle de cohérence |
+| `hour_local`                  | Conservation de la première valeur                    |
+| `hour_date`                   | Conservation de la première valeur                    |
 
-Les lags sont agrégés avec `sum(min_count=1)` afin
-de conserver NULL lorsque toutes les valeurs sont manquantes.
+### 5.1. Optimisation de l'agrégation
+
+Les départs, les arrivées et leurs lags sont agrégés avec
+la méthode native Pandas `groupby().sum(min_count=1)`.
+
+Le paramètre `min_count=1` permet de conserver NULL lorsque
+toutes les valeurs d'un groupe sont manquantes.
+
+Cette implémentation remplace les fonctions lambda exécutées
+pour chaque groupe et chaque colonne.
+
+Un même objet de regroupement est réutilisé pour :
+
+- Le contrôle de cohérence météorologique.
+- La somme des départs, des arrivées et de leurs lags.
+- La sélection des premières valeurs non nulles.
+
+Les résultats sont réunis selon leur index de regroupement
+avec `pd.concat()`, puis l'index est réinitialisé avec
+`reset_index()`.
+
+Cette optimisation conserve les règles métier et la structure
+de sortie de l'agrégation.
+
+### 5.2. Contrôle de cohérence météorologique
 
 Les données météorologiques ne sont jamais additionnées.
 
-Ces conventions ont été confirmées avec M2.
+Avant l'agrégation, les valeurs distinctes non nulles de
+`temperature` et `precipitation` sont comptées pour chaque
+groupe `(station_key, has_gbfs_mapping, hour_start)` avec
+la méthode `nunique(dropna=True)`.
+
+| Situation                    | Comportement                         |
+| ---------------------------- | ------------------------------------ |
+| Valeurs identiques           | Conservation de la valeur            |
+| Valeurs partiellement nulles | Conservation de la valeur disponible |
+| Valeurs entièrement nulles   | Conservation de NULL                 |
+| Valeurs contradictoires      | Rejet avec `ValueError`              |
+
+Ce contrôle empêche la sélection silencieuse d'une valeur
+météorologique contradictoire lors de l'agrégation.
+
+Par exemple, si deux identifiants historiques associés à une
+même station GBFS présentent des températures différentes
+pour une même heure, l'agrégation est interrompue.
+
+Des tests synthétiques couvrent les contradictions de
+température et de précipitations entre deux identifiants
+historiques associés à une même station GBFS.
+
+Les conventions d'agrégation ont été confirmées avec M2.
 Leur formalisation dans le contrat `gold.hourly`
 est prévue lors du jalon J3 par M2.
 
 M2 prévoit une météo commune à New York pour chaque heure.
-Un test de cohérence météorologique est ajouté pour vérifier
-l'absence de valeurs contradictoires dans l'échantillon.
+La cohérence globale entre les stations sera à vérifier
+avec les véritables données Open-Meteo au J3.
+
+L'échantillon Gold du J2 contient uniquement des valeurs
+météorologiques nulles. Les tests synthétiques permettent
+donc de vérifier les contradictions indépendamment
+de la disponibilité des données Open-Meteo.
 
 ## 6. Exemple d'utilisation
 
@@ -238,22 +302,72 @@ docker compose --profile spark run --rm --no-deps spark pytest -v -p no:cachepro
 docker compose --profile spark run --rm --no-deps spark pytest -v -p no:cacheprovider tests
 ```
 
-### Résultats obtenus au J2
+### 8.1. Résultats après les corrections de la review J2
 
-| Suite                         | Résultat |
-| ----------------------------- | -------: |
-| Chargement et validation Gold |    17/17 |
-| Mapping, agrégation et météo  |    22/22 |
-| Total des tests dashboard M4  |    39/39 |
-| Suite globale dans Docker     |  191/191 |
+| Suite                                       | Résultat |    Durée |
+| ------------------------------------------- | -------: | -------: |
+| Chargement et validation Gold               |    20/20 |        — |
+| Mapping, agrégation et météo                |    24/24 |        — |
+| Total des tests dashboard M4 en local       |    44/44 |   1,68 s |
+| Total des tests dashboard M4 dans Docker    |    44/44 |   3,45 s |
+| Suite globale dans Docker après corrections |  196/196 | 126,86 s |
 
-La suite globale a été exécutée en 81,41 secondes
-dans l'environnement Docker Linux avec Python 3.12.16.
+Les tests Docker ont été exécutés dans l'environnement
+Linux commun avec Python 3.12.16 et pytest 8.3.5.
+
+Avant les corrections de la review, la suite globale
+comptait 191 tests réussis dans Docker.
+
+Après les corrections, les 196 tests globaux ont réussi,
+sans échec ni erreur.
 
 Deux avertissements de dépréciation provenant de PySpark
-ont été observés pendant les tests de correspondance M2.
+ont été observés pendant le test M2
+`tests/test_station_mapping.py::test_mapping_from_trips`.
 
-Aucun test n'a échoué.
+Ces avertissements étaient déjà présents avant les corrections
+et ne sont pas bloquants.
+
+Aucune régression n'a été détectée par la suite globale.
+
+### 8.2. Renforcement des tests après review
+
+Le test initial de cohérence météorologique sur l'échantillon
+Gold a été remplacé par des tests synthétiques permettant
+de détecter réellement les contradictions.
+
+Les nouveaux contrôles couvrent :
+
+- Les contradictions de température.
+- Les contradictions de précipitations.
+- La conservation des valeurs météo entièrement nulles.
+- Les horodatages contenant des minutes non nulles.
+- Les horodatages contenant des secondes non nulles.
+- Les horodatages contenant des fractions de seconde.
+
+Les tests existants vérifiant les valeurs météo identiques,
+les valeurs partiellement nulles, les lags et la conservation
+des volumes ont été maintenus.
+
+Le nombre total de cas de test M4 est passé de 39 à 44.
+
+### 8.3. Observation des performances
+
+L'optimisation de l'agrégation a été validée avec la même
+suite de 41 tests M4, avant l'ajout des trois cas de test
+relatifs à la granularité horaire.
+
+| Implémentation           | Tests réussis | Durée observée |
+| ------------------------ | ------------: | -------------: |
+| Agrégation avec lambda   |         41/41 |         5,00 s |
+| Agrégation native Pandas |         41/41 |         1,68 s |
+
+Une réduction d'environ 66,4 % du temps total d'exécution
+de cette suite de tests a été observée.
+
+Ces résultats correspondent à deux exécutions de la suite
+de tests locale et ne constituent pas un benchmark
+de l'agrégation sur un mois complet de données.
 
 ## 9. Limites et prochains jalons
 
@@ -267,8 +381,14 @@ Les limites actuelles sont :
 - Lecture d'un fichier Parquet individuel uniquement.
 - Certains tests dépendent de la version actuelle
   de l'échantillon et de la table de correspondance.
+- Validation non exhaustive du schéma Gold, notamment
+  pour les colonnes supplémentaires et les lags négatifs.
 - Cohérence des véritables données Open-Meteo à vérifier
   lorsque celles-ci seront disponibles.
+- Contrôle météo limité aux groupes d'agrégation,
+  sans validation globale entre toutes les stations.
+- Performances de l'agrégation optimisée non encore mesurées
+  sur un mois complet de données historiques.
 - Les tests actuels ne valident pas un pipeline temps réel
   complet ni les performances à grande échelle.
 
@@ -285,6 +405,16 @@ des tables Delta.
 La consommation de l'export partitionné respectera
 le contrat `gold.hourly.export`.
 
+Au J5, la lecture de l'export reposera notamment sur :
+
+- La lecture du fichier `manifest.json`.
+- L'identification du répertoire `data_dir`.
+- La déclaration explicite du partitionnement `hour_date`
+  avec le type Arrow `date32`.
+- L'utilisation de `dtype_backend="numpy_nullable"`.
+- Le respect des mécanismes de publication et de
+  rafraîchissement définis dans le contrat d'export.
+
 Les données temps réel seront filtrées sur une seule source
 (`live` ou `replay`) avant toute jointure avec MongoDB.
 
@@ -294,6 +424,11 @@ ChatGPT a été utilisé comme outil d'accompagnement pour
 comprendre les contrats, structurer les étapes de développement,
 proposer des implémentations, expliquer les choix techniques
 et préparer les tests.
+
+L'outil a également accompagné l'analyse des remarques
+de la review, l'amélioration des contrôles météorologiques,
+l'optimisation de l'agrégation et la mise à jour
+de la documentation technique.
 
 Les modifications ont été intégrées et testées localement
 par M4, puis vérifiées dans l'environnement Docker commun.

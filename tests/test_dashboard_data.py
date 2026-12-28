@@ -166,3 +166,24 @@ def test_hour_date_uses_utc_not_local_time(gold_df):
 
     with pytest.raises(ValueError, match="UTC"):
         validate_gold_values(gold_df)
+
+@pytest.mark.parametrize(
+    "offset",
+    [
+        pd.Timedelta(minutes=17),
+        pd.Timedelta(seconds=30),
+        pd.Timedelta(milliseconds=1),
+    ],
+)
+def test_hour_start_not_aligned(gold_df, offset):
+    """Rejette les horodatages non alignés sur l'heure."""
+
+    gold_df.loc[0, "hour_start"] = (
+        gold_df.loc[0, "hour_start"] + offset
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="heure entière",
+    ):
+        validate_gold_values(gold_df)

@@ -372,18 +372,54 @@ def test_aggregation_keys_are_unique(
     ).any()
 
 
-def test_gold_weather_consistency(gold_df):
-    """Vérifie la cohérence météo entre stations pour une même heure."""
+@pytest.mark.parametrize(
+    "column, conflicting_value",
+    [
+        ("temperature", 30.0),
+        ("precipitation", 5.0),
+    ],
+)
+def test_weather_conflicting_values(
+    synthetic_gold,
+    synthetic_mapping,
+    column,
+    conflicting_value,
+):
+    """Rejette les valeurs météo contradictoires."""
 
-    for column in ["temperature", "precipitation"]:
-        distinct_values = (
-            gold_df.groupby("hour_start")[column]
-            .nunique(dropna=True)
+    synthetic_gold.loc[1, column] = conflicting_value
+
+    with pytest.raises(
+        ValueError,
+        match="Valeurs météo contradictoires",
+    ):
+        aggregate_gold_stations(
+            synthetic_gold,
+            synthetic_mapping,
         )
 
-        assert (distinct_values <= 1).all(), (
-            f"Valeurs météo incohérentes : {column}"
-        )
+
+def test_all_null_weather_is_preserved(
+    synthetic_gold,
+    synthetic_mapping,
+):
+    """Conserve NULL si aucune valeur météo n'est disponible."""
+
+    synthetic_gold.loc[
+        [0, 1], ["temperature", "precipitation"]
+    ] = float("nan")
+
+    result = aggregate_gold_stations(
+        synthetic_gold,
+        synthetic_mapping,
+    )
+
+    row = result.loc[
+        result["station_key"] == "9999999999999999991"
+    ].iloc[0]
+
+    assert pd.isna(row["temperature"])
+    assert pd.isna(row["precipitation"])
 
 
 def test_weather_with_missing_values(

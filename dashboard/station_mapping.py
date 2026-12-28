@@ -120,6 +120,11 @@ def aggregate_gold_stations(
         "hour_start",
     ]
 
+    weather_columns = [
+        "temperature",
+        "precipitation",
+    ]
+
     sum_columns = [
         "departures",
         "arrivals",
@@ -131,28 +136,42 @@ def aggregate_gold_stations(
         "arrivals_lag_168h",
     ]
 
-    # Préserver les valeurs nulles lorsque toutes les
-    # valeurs d'un groupe sont manquantes.
-    aggregation = {
-        column: lambda values: values.sum(min_count=1)
-        for column in sum_columns
-    }
+    first_columns = [
+        "hour_local",
+        "hour_date",
+        "temperature",
+        "precipitation",
+    ]
 
-    # Ces informations ne doivent pas être additionnées.
-    aggregation.update({
-        "hour_local": "first",
-        "hour_date": "first",
-        "temperature": "first",
-        "precipitation": "first",
-    })
-
-    result = (
-        mapped.groupby(
-            group_columns,
-            as_index=False,
-            dropna=False,
-        )
-        .agg(aggregation)
+    # Réutiliser le même regroupement pour tous les calculs.
+    grouped = mapped.groupby(
+        group_columns,
+        dropna=False,
     )
+
+    # Vérifier la cohérence météo avant l'agrégation.
+    distinct_weather = (
+        grouped[weather_columns]
+        .nunique(dropna=True)
+    )
+
+    if (distinct_weather > 1).any(axis=None):
+        raise ValueError(
+            "Valeurs météo contradictoires pour une même "
+            "station et une même heure"
+        )
+
+    # Somme native Pandas : conserver NULL lorsque
+    # toutes les valeurs d'un groupe sont manquantes.
+    summed = grouped[sum_columns].sum(min_count=1)
+
+    # Conserver la première valeur non nulle.
+    metadata = grouped[first_columns].first()
+
+    # Réunir les résultats selon leur index de regroupement.
+    result = pd.concat(
+        [summed, metadata],
+        axis=1,
+    ).reset_index()
 
     return result

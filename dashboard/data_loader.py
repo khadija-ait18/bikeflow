@@ -85,6 +85,14 @@ def validate_gold_values(df: pd.DataFrame) -> None:
             "hour_start doit être un timestamp UTC"
         )
 
+    # Vérifier la granularité horaire du contrat Gold.
+    if not df["hour_start"].eq(
+        df["hour_start"].dt.floor("h")
+    ).all():
+        raise ValueError(
+            "hour_start doit correspondre à une heure entière"
+        )
+
     # Vérification du type de la colonne hour_date
     if not df["hour_date"].map(
         lambda value: type(value) is date
