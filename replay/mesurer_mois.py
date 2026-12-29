@@ -62,7 +62,7 @@ def mesurer(reference, rapide=False):
         raise ValueError("Lot incomplet ou vide")
     if nombre != 2 * bilan["trajets terminés"] + bilan["vélos encore en route"]:
         raise ValueError("Bilan incohérent")
-    return dict(mois=manifeste["month"], reference=reference.parent.name,
+    return dict(mois=manifeste["month"], reference=reference.parent.name if reference else "reference/station_mapping.csv",
                 debut_utc=instant.isoformat(), bilan=dict(bilan), messages_valides=nombre,
                 validateur=type(validateur).__module__, secondes=round(duree, 2),
                 messages_par_seconde=round(nombre / duree, 1),
@@ -71,7 +71,7 @@ def mesurer(reference, rapide=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("reference", type=Path)
+    parser.add_argument("reference", type=Path, nargs="?", help="JSON J2 facultatif, table M2 par défaut")
     parser.add_argument("--rapide", action="store_true", help="Utiliser jsonschema-rs")
     args = parser.parse_args()
     print(json.dumps(mesurer(args.reference, args.rapide), ensure_ascii=False, indent=2))

@@ -1,4 +1,70 @@
-# Rejeu local Citi Bike — J2, M1
+# Rejeu Citi Bike — M1
+
+## J3 — Producteur Kafka
+
+Depuis la racine du dépôt, avec le mapping M2 versionné et les CSV dans
+`data/raw/trips/202611/csv`, commencer par un contrôle sans attente et sans envoi.
+Les options `--mois AAAAMM` et `--data-dir CHEMIN` permettent de changer de jeu de données.
+La racine par défaut suit `BIKEFLOW_DATA_DIR` ou, à défaut, le dossier `data` du dépôt.
+
+```powershell
+python -m replay.producteur_rejeu --limite 1000
+python -m pytest -q tests/test_producteur_rejeu.py tests/test_producteur_live.py tests/test_rejeu_m1.py tests/test_station_status.py
+```
+
+Avec le broker local sur 127.0.0.1:9092, créer le topic de test s'il manque, puis publier.
+
+```powershell
+docker exec bikeflow-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic bikeflow.m1.replay.test.v1 --partitions 3 --replication-factor 1
+python -m replay.producteur_rejeu --publier --limite 1000 --debit 100
+```
+
+- La limite porte sur les premières lignes CSV avant le tri global SQLite. Elles peuvent couvrir des jours éloignés.
+- `--debit 100` cible 100 messages/s en moyenne. Pour conserver les intervalles historiques, remplacer cette option par `--vitesse 3600` (une heure historique par seconde réelle). Les pauses historiques sont aussi accélérées. Le débit mesuré inclut les confirmations et exclut le tri.
+- L'horloge simulée suit les mouvements historiques UTC. Le tri conserve les microsecondes, puis départage par trajet et action. Le JSON garde `event_time` à la seconde et `ingest_time` à l'envoi. Un renvoi conserve son `event_id`. Au maximum 512 confirmations sont en attente.
+- Pour le test commun, ajouter `--topic station.status.v1` après coordination avec M4. Séparer les sources avant le watermark. Proposition à valider avec M4 pour une session de rejeu isolée : suivre le maximum des heures historiques traitées, dédupliquer par `event_id` et départager les observations de même seconde pour une station par offset croissant dans sa partition. Les offsets de partitions différentes ne sont pas comparables. Une nouvelle exécution republie les événements, sans réinitialiser Spark ni MongoDB.
+
+Sur le premier essai local de novembre 2026, 972 trajets sur 1 000 ont abouti.
+Kafka a confirmé 1 944 messages en 19,45 s (99,9 messages/s). La relecture des trois partitions
+a retrouvé le même ordre et le même contenu par station pour 917 stations, hors `ingest_time`.
+Cet essai ne mesure pas la latence Spark ou MongoDB.
+
+Avec `--limite 10000 --debit 500`, 9 800 trajets ont abouti. Le simulateur a écarté
+113 capacités invalides, 80 stations absentes ou ambiguës, 3 identifiants ou durées
+invalides et 4 départs impossibles. Kafka a confirmé 19 600 messages en 39,23 s
+(499,6 messages/s), répartis entre les partitions 0, 1 et 2 (6 425, 6 399 et 6 776).
+Ces deux essais à des volumes différents vérifient le réglage du débit moyen.
+Ils ne déterminent pas le débit maximal.
+
+### En cas d'interruption
+
+Les tests sans broker simulent un topic incomplet et des délais dépassés à l'envoi,
+au vidage du tampon ou à la confirmation. Le programme signale l'erreur. Kafka peut
+déjà avoir enregistré une partie du lot. Relancer la même commande avec les mêmes
+entrées recommence au début et reproduit les mêmes identifiants. La déduplication
+côté consommateur reste à vérifier avec M4, notamment au-delà du watermark.
+
+### Essai local avec arrêt du broker
+
+Sur le topic de test, le producteur a rejoué les 1 000 premières lignes de novembre
+2026 à une cible de 100 messages/s. Après les 100 premiers envois et un `flush`,
+le test a arrêté le conteneur Kafka, poursuivi les appels d'envoi pendant la coupure
+et redémarré le même conteneur après cinq secondes d'arrêt. Le processus Python est
+resté actif. Il a obtenu 1 944 confirmations en 23,48 s, sans relance manuelle.
+
+| Partition | Offset de début inclus | Offset de fin exclu | Messages |
+|---|---:|---:|---:|
+| 0 | 7 077 | 7 729 | 652 |
+| 1 | 7 033 | 7 667 | 634 |
+| 2 | 7 434 | 8 092 | 658 |
+
+La relecture de ces seules plages a donné 1 944 identifiants distincts et le contenu
+attendu dans l'ordre par station pour 917 stations. Le conteneur est redevenu sain
+et les offsets du direct sont restés inchangés. Cet essai couvre une coupure courte
+avec arrêt contrôlé du broker. Il ne couvre ni la perte du processus producteur,
+ni une panne dépassant les délais Kafka, ni la reprise côté Spark.
+
+## J2 — Simulateur local
 
 Ce test transforme des trajets historiques en états de stations au format [station.status.v1](../contracts/station.status.v1/README.md). Les messages sont contrôlés en mémoire puis libérés. Aucun envoi Kafka, aucun fichier de messages et aucune écriture MongoDB. La publication à débit réglable relève du J3.
 

@@ -61,7 +61,7 @@ def tri_disque(paires, bilan):
             yield (datetime.fromisoformat(t), *suite)
 
 
-def flux(lignes, stations, ingestion, bilan, *, disque=True):
+def flux(lignes, stations, ingestion, bilan, *, disque=True, avec_instant=False):
     stocks, en_route = {}, set()
     tri = tri_disque if disque else tri_memoire
     bilan["trajets terminés"] = bilan["vélos encore en route"] = 0
@@ -83,7 +83,9 @@ def flux(lignes, stations, ingestion, bilan, *, disque=True):
                 continue
             bilan["trajets terminés"] += 1
         stocks[sid] = stock + delta
-        yield message(evt, stocks[sid], ingestion)
+        msg = message(evt, stocks[sid], ingestion)
+        # Garder les microsecondes pour le rythme du rejeu, hors du contrat JSON.
+        yield (evt[0], msg) if avec_instant else msg
 
 
 def rejouer(lignes, stations, ingestion):
@@ -105,7 +107,7 @@ if __name__ == "__main__":
     from itertools import islice
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("reference", type=Path)
+    parser.add_argument("reference", type=Path, nargs="?", help="JSON J2 facultatif, table M2 par défaut")
     parser.add_argument("--limite", type=int, default=1000)
     args = parser.parse_args()
     if args.limite < 1:
