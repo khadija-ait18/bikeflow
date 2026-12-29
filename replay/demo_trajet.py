@@ -87,7 +87,26 @@ def simuler(trajet, stations, ingestion):
     return messages
 
 
-def charger_stations(reference):
+def charger_stations(reference=None):
+    """Table commune M2 par défaut, instantané JSON explicite pour reproduire J2."""
+    if reference is None:
+        if not __package__ and str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        from lakehouse.stations import read_station_mapping
+
+        table = read_station_mapping()
+        if not table["trip_station_id"].is_unique:
+            raise ValueError("Code historique dupliqué dans la table M2")
+        associees = table.dropna(subset=["trip_station_id", "gbfs_station_id"])
+        if associees.groupby("gbfs_station_id").gbfs_capacity.nunique(dropna=False).gt(1).any():
+            raise ValueError("Capacités contradictoires pour une station GBFS")
+        return {
+            ligne.trip_station_id: {
+                "station_id": ligne.gbfs_station_id,
+                "capacity": int(ligne.gbfs_capacity),
+            }
+            for ligne in associees.dropna(subset=["gbfs_capacity"]).itertuples()
+        }
     stations = {}
     for fiche in json.loads(reference.read_bytes())["data"]["stations"]:
         code = str(fiche.get("short_name") or "").strip()
@@ -119,6 +138,6 @@ def demo(reference):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("Usage : python replay/demo_trajet.py chemin/vers/station_information.json")
-    demo(Path(sys.argv[1]))
+    if len(sys.argv) > 2:
+        raise SystemExit("Usage : python replay/demo_trajet.py [station_information.json]")
+    demo(Path(sys.argv[1]) if len(sys.argv) == 2 else None)

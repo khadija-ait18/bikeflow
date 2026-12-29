@@ -8,6 +8,7 @@
 |---|---|
 | [`infra.md`](infra.md) | Environnement Docker (M2) |
 | [`sources.md`](sources.md) | Inventaire des sources (M1) |
+| [`J3_M1_Kafka.md`](J3_M1_Kafka.md) | Producteurs Kafka, mesures et démonstration avec M4 (M1, J3) |
 | [`problem_statement.md`](problem_statement.md) | Problématique et métriques (M3) |
 | [`profilage_trips.md`](profilage_trips.md) | Profilage des trajets de novembre 2026 (M2, J1) |
 | [`lakehouse.md`](lakehouse.md) | Tables Bronze et Silver : schémas, écriture, commandes, mesures (M2, J2) |

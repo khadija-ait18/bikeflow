@@ -1,6 +1,6 @@
 from datetime import datetime, timezone, timedelta
 from replay.demo_rejeu import rejouer
-from replay.demo_trajet import en_utc
+from replay.demo_trajet import charger_stations, en_utc
 import pytest
 
 DATE = datetime(2026, 12, 1, tzinfo=timezone.utc)
@@ -29,6 +29,19 @@ STATIONS = {code: {"station_id": code, "capacity": 2} for code in "ABC"}
 def trajet(ride, a, b, debut, fin):
     return dict(ride_id=ride, start_station_id=a, end_station_id=b,
                 started_at="2026-11-09 " + debut, ended_at="2026-11-09 " + fin)
+
+
+def test_alias_m2_stock_unique():
+    stations = charger_stations()
+    fiche = stations["5308.04"]
+    assert stations["5308.04_"] == fiche
+    assert isinstance(fiche["station_id"], str)
+    assert "1234.56" not in stations
+    lignes = [trajet("1", "5308.04_", "5308.04", "10:00", "10:10")]
+    msgs, bilan = rejouer(lignes, stations, DATE)
+    assert bilan["trajets terminés"] == 1
+    initial = fiche["capacity"] // 2
+    assert [m["bikes_available"] for m in msgs] == [initial - 1, initial]
 
 
 def test_chevauchement_et_renvoi():
