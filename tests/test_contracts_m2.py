@@ -64,6 +64,16 @@ def test_silver_sample_business_rules():
     for r in rows:
         dur = (_ts(r["end_time"]) - _ts(r["start_time"])).total_seconds()
         assert dur >= 0 and r["duration_s"] == round(dur), r["trip_id"]
+        assert r["start_date"] == r["start_time"][:10], "start_date = date UTC de start_time"
+
+
+@pytest.mark.parametrize("name,col", [("silver.trips", "start_date"), ("gold.hourly", "hour_date")])
+def test_partition_column_is_documented(name, col):
+    """La colonne de partitionnement est requise par le schéma et annoncée dans le README."""
+    d = ROOT / "contracts" / name
+    assert col in json.loads((d / "schema.json").read_text())["required"]
+    line = next(l for l in (d / "README.md").read_text().splitlines() if l.startswith("| **Partitionnement**"))
+    assert f"`{col}`" in line and "aucun" not in line
 
 
 @pytest.mark.parametrize("name,struct", [("silver.trips", "SILVER_TRIPS"), ("gold.hourly", "GOLD_HOURLY")])
@@ -102,6 +112,7 @@ def test_gold_sample_shape_and_key(gold_sample):
     assert pq["station_id"].nunique() == 5
     assert not pq.duplicated(["station_id", "hour_start"]).any(), "clé (station_id, hour_start) non unique"
     assert str(pq["hour_start"].dt.tz) == "UTC"
+    assert (pd.to_datetime(pq["hour_date"]).dt.date == pq["hour_start"].dt.date).all(), "hour_date = date UTC"
     # grille dense : 336 heures consécutives par station
     for _, g in pq.groupby("station_id"):
         assert (g["hour_start"].sort_values().diff().dropna() == pd.Timedelta(hours=1)).all()

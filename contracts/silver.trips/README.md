@@ -5,12 +5,12 @@
 | **Propriétaire (producteur)** | M2 |
 | **Consommateurs** | M2 (construction de `gold.hourly`), M3 (analyses, rejeu) |
 | **Source** | CSV mensuels Citi Bike NYC (`AAAAMM-citibike-tripdata.zip`), via Bronze |
-| **Emplacement** | `data/silver/trips` (Delta) |
+| **Emplacement** | `data/lakehouse/silver/trips` (Delta) ; rejets : `data/lakehouse/silver/trips_rejected` |
 | **Fréquence** | un chargement par mois publié (≈ 3,7 M lignes pour novembre 2026) |
 | **Clé unique** | `trip_id` |
-| **Partitionnement** | aucun au J1 (≈ 4 M lignes/mois). À revoir au-delà d'un an : partition par mois de `start_time`. |
+| **Partitionnement** | `start_date` (date UTC de `start_time`). Filtrer sur `start_date` pour ne lire que les jours utiles. Le mois d'un fichier est celui de New York : novembre 2026 couvre 31 dates UTC, du 1ᵉʳ novembre au 1ᵉʳ décembre. |
 | **Schéma** | [`schema.json`](schema.json) (JSON Schema 2020-12), miroir Spark : `lakehouse/schemas.py` (`SILVER_TRIPS`) |
-| **Transformation** | `lakehouse/silver/trips_transform.py` (`to_silver`, `quality_issues`) |
+| **Transformation** | `lakehouse/silver/trips_transform.py` (`to_silver`, `quality_issues`) ; job : `lakehouse/silver/build_trips.py` |
 
 Fichiers : `valid.json` (accepté), `invalid.json` (rejeté, raisons dans `$comment`),
 `sample.jsonl` (20 trajets **fictifs** sur de vraies stations : arrivée et départ hors station,
@@ -31,8 +31,9 @@ trajet pendant l'heure répétée du 1ᵉʳ novembre).
 | `member_casual` | string | non | `member` (abonné) ou `casual` (occasionnel). Catégorie, pas une personne. |
 | `duration_s` | long | non | `end_time − start_time`, en secondes arrondies. |
 | `ingest_date` | date | non | Date UTC du chargement Silver. |
+| `start_date` | date | non | Date **UTC** de `start_time` ; colonne de partitionnement. Ce n'est pas la date locale : un départ à 20 h à New York (EST) porte la date du lendemain. |
 
-En JSON (exemples, échanges) : horodatages ISO 8601 avec `Z`, `ingest_date` en `AAAA-MM-JJ`.
+En JSON (exemples, échanges) : horodatages ISO 8601 avec `Z`, `ingest_date` et `start_date` en `AAAA-MM-JJ`.
 
 ## Identifiants de station normalisés
 
@@ -43,7 +44,7 @@ En JSON (exemples, échanges) : horodatages ISO 8601 avec `Z`, `ingest_date` en 
   `6131.1` (et non `6131.10`), `5303.06_` (le suffixe `_` existe aussi dans GBFS), `JC013`,
   `HB101` (Jersey City / Hoboken), `SYS016` (atelier interne) sont gardés tels quels.
 - Le passage vers l'identifiant GBFS (`station_id` UUID, capacité, coordonnées officielles) se
-  fait avec la table de référence `data/reference/station_mapping_AAAAMM.parquet`.
+  fait avec la table de référence [`reference/station_mapping.csv`](../../reference/README.md).
 
 ## Fuseau horaire
 
@@ -73,13 +74,14 @@ Lignes **rejetées** (écrites en quarantaine, pas dans Silver) — codes de `qu
 Autres règles :
 
 - **Unicité** : un seul enregistrement par `trip_id` (0 doublon observé). Chargement par
-  `MERGE` sur `trip_id` : relancer un mois ne crée pas de doublon.
+  `MERGE` sur `trip_id` : relancer un mois ne crée pas de doublon. Un trajet retiré d'une archive
+  republiée, ou devenu non conforme, est supprimé de la table.
 - **Cohérence** : `end_time ≥ start_time` et `duration_s = round(end_time − start_time)`.
 - **Conservées mais signalées** (comptées dans le rapport qualité) : stations nulles (0,05 % au
   départ, 0,33 % à l'arrivée), durées < 60 s (1 trajet), stations internes `SYS*`,
   `Shop Morgan`, `1234.56` (exclues de `gold.hourly`).
 - Seuil de rejet global : si plus de 1 % des lignes d'un mois sont rejetées, le chargement
-  échoue (à confirmer au J2).
+  échoue avant toute écriture dans Silver (seuil à confirmer sur d'autres mois).
 
 ## Données personnelles (loi 09-08)
 
