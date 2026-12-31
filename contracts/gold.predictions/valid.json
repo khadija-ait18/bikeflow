@@ -1,0 +1,13 @@
+{
+  "station_id": "6140.05",
+  "target_hour_start": "2026-11-23T10:00:00Z",
+  "target_date": "2026-11-23",
+  "predicted_departures": 21.4,
+  "predicted_arrivals": 18.7,
+  "model_name": "weekly_slot_mean",
+  "model_version": "v1",
+  "run_id": "backtest-20261123T100000Z",
+  "generated_at": "2026-11-23T09:59:00Z",
+  "training_cutoff": "2026-11-23T09:00:00Z",
+  "schema_version": 1
+}
